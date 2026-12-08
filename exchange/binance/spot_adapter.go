@@ -210,6 +210,12 @@ func (b *BinanceSpotAdapter) PlaceOrder(ctx context.Context, req *OrderRequest) 
 	}
 	priceStr := fmt.Sprintf("%.*f", pDec, adjustedPrice)
 	quantityStr := fmt.Sprintf("%.*f", b.quantityDecimals, adjustedQty)
+	if req.RequireExactQuantity {
+		actual, err := strconv.ParseFloat(quantityStr, 64)
+		if err != nil || actual <= 0 || actual != req.Quantity {
+			return nil, fmt.Errorf("spot quantity would differ from the durable opening reservation")
+		}
+	}
 
 	timeInForce := binancesdk.TimeInForceTypeGTC
 	// 現貨 API 部分环境支援 GTX（Post Only），若無则用 GTC
@@ -295,6 +301,23 @@ func (b *BinanceSpotAdapter) CancelOrder(ctx context.Context, symbol string, ord
 	return nil
 }
 
+// CancelSpotOpeningForRecovery qualifies the order by its venue client ID and
+// requests that Binance retain that ID in the terminal record for restart proof.
+func (b *BinanceSpotAdapter) CancelSpotOpeningForRecovery(ctx context.Context, symbol string, orderID int64, clientID string) error {
+	if b.stopEvidenceOnly {
+		return errStopEvidenceReadOnly
+	}
+	if orderID <= 0 || strings.TrimSpace(clientID) == "" || strings.TrimSpace(symbol) == "" {
+		return fmt.Errorf("spot recovery cancellation requires an exact order identity")
+	}
+	_, err := b.client.NewCancelOrderService().Symbol(symbol).OrderID(orderID).
+		OrigClientOrderID(clientID).NewClientOrderID(clientID).Do(ctx)
+	if err != nil {
+		return fmt.Errorf("cancel owned spot opening %d on %s: %w", orderID, symbol, err)
+	}
+	return nil
+}
+
 // BatchCancelOrders 批量撤單（逐個撤銷，匯總失敗；訂單不存在視為成功）
 func (b *BinanceSpotAdapter) BatchCancelOrders(ctx context.Context, symbol string, orderIDs []int64) error {
 	if b.stopEvidenceOnly {
@@ -368,8 +391,14 @@ func (b *BinanceSpotAdapter) GetOpenOrders(ctx context.Context, symbol string) (
 	if err != nil {
 		return nil, err
 	}
+	if list == nil {
+		return nil, fmt.Errorf("spot open-order snapshot is missing")
+	}
 	result := make([]*Order, 0, len(list))
 	for _, o := range list {
+		if o == nil {
+			return nil, fmt.Errorf("spot open-order snapshot contains a nil entry")
+		}
 		price, _ := strconv.ParseFloat(o.Price, 64)
 		qty, _ := strconv.ParseFloat(o.OrigQuantity, 64)
 		execQty, _ := strconv.ParseFloat(o.ExecutedQuantity, 64)
@@ -403,8 +432,14 @@ func (b *BinanceSpotAdapter) GetAccountOpenOrders(ctx context.Context) ([]*Order
 	if err != nil {
 		return nil, err
 	}
+	if list == nil {
+		return nil, fmt.Errorf("account spot open-order snapshot is missing")
+	}
 	result := make([]*Order, 0, len(list))
 	for _, order := range list {
+		if order == nil {
+			return nil, fmt.Errorf("account spot open-order snapshot contains a nil entry")
+		}
 		price, err := strconv.ParseFloat(order.Price, 64)
 		if err != nil {
 			return nil, fmt.Errorf("parse account spot order %d price: %w", order.OrderID, err)
@@ -423,7 +458,7 @@ func (b *BinanceSpotAdapter) GetAccountOpenOrders(ctx context.Context) ([]*Order
 		}
 		result = append(result, &Order{OrderID: order.OrderID, ClientOrderID: order.ClientOrderID, Symbol: order.Symbol,
 			Side: Side(order.Side), Type: OrderType(order.Type), Price: price, Quantity: quantity,
-			ExecutedQty: executedQty, AvgPrice: cumulativeAveragePrice(cumulativeQuote, executedQty),
+			ExecutedQty: executedQty, ExecutedQtyRaw: order.ExecutedQuantity, AvgPrice: cumulativeAveragePrice(cumulativeQuote, executedQty),
 			Status: OrderStatus(order.Status), UpdateTime: order.UpdateTime})
 	}
 	return result, nil
@@ -506,14 +541,6 @@ func summarizeSpotQuoteBalance(balances []binancesdk.Balance, quoteAsset string)
 
 // GetPositions 現貨無合約持倉，返回基础资產餘額構成的“持倉”（用於网格賣單逻辑）
 func (b *BinanceSpotAdapter) GetPositions(ctx context.Context, symbol string) ([]*Position, error) {
-	var acc *binancesdk.Account
-	if err := b.withRateLimit(ctx, func() error {
-		var err error
-		acc, err = b.client.NewGetAccountService().Do(ctx)
-		return err
-	}); err != nil {
-		return nil, err
-	}
 	base := b.baseAsset
 	if base == "" {
 		// 嘗試按常見计价幣後綴推導 base asset（注意順序：長後綴優先）
@@ -528,15 +555,14 @@ func (b *BinanceSpotAdapter) GetPositions(ctx context.Context, symbol string) ([
 			base = symbol
 		}
 	}
-	var free, locked float64
-	for _, bal := range acc.Balances {
-		if bal.Asset == base {
-			free, _ = strconv.ParseFloat(bal.Free, 64)
-			locked, _ = strconv.ParseFloat(bal.Locked, 64)
-			break
-		}
+	freeRaw, lockedRaw, err := b.spotInventoryBalance(ctx, base, false)
+	if err != nil {
+		return nil, err
 	}
-	size := free + locked
+	size, err := spotInventoryFloat(freeRaw, lockedRaw)
+	if err != nil {
+		return nil, err
+	}
 	if size <= 0 {
 		return []*Position{}, nil
 	}
@@ -577,8 +603,42 @@ func (b *BinanceSpotAdapter) GetBalance(ctx context.Context, asset string) (floa
 
 // GetSpotInventoryQty returns total free+locked balance for this market's base asset.
 func (b *BinanceSpotAdapter) GetSpotInventoryQty(ctx context.Context) (float64, error) {
-	if b == nil || b.client == nil || b.baseAsset == "" {
+	if b == nil {
 		return 0, fmt.Errorf("spot inventory requires a configured market")
+	}
+	free, locked, err := b.spotInventoryBalance(ctx, b.baseAsset, false)
+	if err != nil {
+		return 0, err
+	}
+	return spotInventoryFloat(free, locked)
+}
+
+// GetSpotInventoryBalance keeps the base amounts exact for owned recovery.
+func (b *BinanceSpotAdapter) GetSpotInventoryBalance(ctx context.Context) (string, string, error) {
+	if b == nil {
+		return "", "", fmt.Errorf("spot inventory requires a configured market")
+	}
+	return b.spotInventoryBalance(ctx, b.baseAsset, true)
+}
+
+func spotInventoryFloat(freeRaw, lockedRaw string) (float64, error) {
+	free, err := strconv.ParseFloat(freeRaw, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse verified free spot balance: %w", err)
+	}
+	locked, err := strconv.ParseFloat(lockedRaw, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse verified locked spot balance: %w", err)
+	}
+	if math.IsInf(free+locked, 0) {
+		return 0, fmt.Errorf("spot inventory overflow")
+	}
+	return free + locked, nil
+}
+
+func (b *BinanceSpotAdapter) spotInventoryBalance(ctx context.Context, base string, requireRow bool) (string, string, error) {
+	if b == nil || b.client == nil || base == "" {
+		return "", "", fmt.Errorf("spot inventory requires a configured market")
 	}
 	var acc *binancesdk.Account
 	if err := b.withRateLimit(ctx, func() error {
@@ -586,27 +646,31 @@ func (b *BinanceSpotAdapter) GetSpotInventoryQty(ctx context.Context) (float64, 
 		acc, err = b.client.NewGetAccountService().Do(ctx)
 		return err
 	}); err != nil {
-		return 0, fmt.Errorf("query spot account inventory: %w", err)
+		return "", "", fmt.Errorf("query spot account inventory: %w", err)
 	}
+	if acc == nil || acc.Balances == nil {
+		return "", "", fmt.Errorf("spot balance snapshot is missing")
+	}
+	free, locked, seen := "0", "0", false
 	for _, balance := range acc.Balances {
-		if balance.Asset != b.baseAsset {
+		if balance.Asset != base {
 			continue
 		}
-		free, err := strconv.ParseFloat(balance.Free, 64)
-		if err != nil {
-			return 0, fmt.Errorf("parse free %s balance: %w", b.baseAsset, err)
+		if seen {
+			return "", "", fmt.Errorf("duplicate spot base balance")
 		}
-		locked, err := strconv.ParseFloat(balance.Locked, 64)
-		if err != nil {
-			return 0, fmt.Errorf("parse locked %s balance: %w", b.baseAsset, err)
+		if _, ok := exactDecimal(balance.Free, false); !ok {
+			return "", "", fmt.Errorf("invalid free spot base balance")
 		}
-		total := free + locked
-		if math.IsNaN(total) || math.IsInf(total, 0) || total < 0 {
-			return 0, fmt.Errorf("spot %s inventory is invalid", b.baseAsset)
+		if _, ok := exactDecimal(balance.Locked, false); !ok {
+			return "", "", fmt.Errorf("invalid locked spot base balance")
 		}
-		return total, nil
+		free, locked, seen = balance.Free, balance.Locked, true
 	}
-	return 0, nil
+	if requireRow && !seen {
+		return "", "", fmt.Errorf("spot base balance is missing")
+	}
+	return free, locked, nil
 }
 
 // StartOrderStream 現貨 User Data Stream（executionReport）
@@ -870,6 +934,9 @@ func (b *BinanceSpotAdapter) getOrderFills(ctx context.Context, symbol string, o
 	rows, err := b.client.NewListTradesService().Symbol(symbol).OrderId(orderID).Limit(1000).Do(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("query Binance spot executions for order %d: %w", orderID, err)
+	}
+	if rows == nil {
+		return nil, fmt.Errorf("Binance spot order %d returned a missing execution array", orderID)
 	}
 	if len(rows) == 1000 {
 		return nil, fmt.Errorf("Binance spot order %d reached the execution page limit; completeness is unknown", orderID)

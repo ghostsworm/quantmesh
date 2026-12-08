@@ -35,6 +35,10 @@ data/
 *.db-wal
 *.sqlite
 *.sqlite3
+*.putpaper.sqlite-journal
+*.putpaper.sqlite-shm
+*.putpaper.sqlite-wal
+*.puttestnet.json
 *.log
 
 # Process ID files

@@ -49,7 +49,7 @@ type BotConfigFile struct {
 	TradingOverrides *BotTradingOverrides `yaml:"trading_overrides,omitempty" json:"trading_overrides,omitempty"`
 
 	// 以下字段与 BotConfig 同名同 tag，保证 bot_configs 表 / bots/*.yaml 往返不丢失
-	// SpotInventoryPolicy 現貨網格庫存策略（conservative / adopt_all）
+	// SpotInventoryPolicy 現貨網格庫存策略（conservative / adopt_all / restore_owned）
 	SpotInventoryPolicy string `yaml:"spot_inventory_policy,omitempty" json:"spot_inventory_policy,omitempty"`
 	// FundingPerpSpread 雙永续跨所資金費差（market_type=funding_perp_spread 時必填）
 	FundingPerpSpread *FundingPerpSpreadConfig `yaml:"funding_perp_spread,omitempty" json:"funding_perp_spread,omitempty"`

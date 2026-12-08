@@ -1,6 +1,46 @@
 # QuantMesh 产品概览
 
-> 当前版本：`3.112.0-rc12`（2026-11-13，开发中，未发布）
+> 当前版本：`3.135.0-rc1`（2026-12-08，开发中，未发布）
+
+WebUI 风控页新增保护组实时状态面板（i18n），并新增主库 Put 订单、成交与保费预算事务账本（未启用实盘期权下单）。[Put 网格额度](docs/PUT_GRID_DURABLE_ADMISSION.md) · [Put 订单预算账本](docs/PUT_PROTECTION_ORDER_LEDGER.md)
+
+管理员可通过只读端点 `GET /api/option-protection-groups/:id/status` 查看保护组门闩、主库额度修订、活跃预留、存量保护缺口、保费预算摘要与最新审计观测，不触发交易所调用或状态写入。
+
+Deribit 测试网探针支持在发单前独立核对专用账户与拟用合约。[只读预检](tools/puttestnet/README.md#账户准备与只读预检)
+
+启动可恢复成交前缀与交易所逐笔相符的部分入账槽位，Put 额度事务已通过隔离 MySQL 9.5.0 验收。[库存恢复](docs/OWNED_SPOT_INVENTORY_RECOVERY.md) · [额度验收](docs/PUT_GRID_DURABLE_ADMISSION.md)
+
+Put 保护组的[主库额度事务](docs/PUT_GRID_DURABLE_ADMISSION.md)已接入单网格的 `verified_grid` 模式，支持短期准入和失效撤单。本地隔离测试通过，私有账户仍待验收。
+
+[组合压力工具](tools/putstress/README.md)支持离线复现历史盘口驱动的网格与 Put 对比。
+
+[Binance 网格重启恢复](docs/OWNED_SPOT_INVENTORY_RECOVERY.md)可显式启用归属开仓单撤销。账户挂单、订单意图和槽位一致时，按终态、逐笔成交与余额恢复库存。
+
+`3.125.0-rc1` 增加 [Put 与网格证据审计](docs/PUT_GRID_OBSERVATIONS.md)。候选记录不是实盘放行凭据。
+
+`3.124.0-rc1` 已接通 Put 网格保护额度与订单意图的主库事务，尚未开放实盘放行。
+
+`3.123.0-rc1` 新增仅连接 Deribit 测试网的 [`puttestnet` 验收探针](tools/puttestnet/README.md)，未启用实盘。
+
+`3.122.0-rc1` 新增 [`putpaper` 组合模拟](tools/putpaper/README.md) 与 [`putstress` 合成压力比较](tools/putstress/README.md)，真实 Put 交易仍未开放。
+
+`3.121.0-rc1` 新增可显式启用的 [Put 网格开仓门闩](docs/PUT_GRID_OPENING_HOLD.md)。当前只阻断新增仓位，不接入真实 Put 执行。
+
+`3.120.0-rc1` 的 [`putshadow`](tools/putshadow/README.md) 可导入单 Bot 的 `shadow` 保护组。报告列出实际生效的规则和摘要；持仓及预算仍以快照或只读证据为准。
+
+`3.119.0-rc1` 的 [`putpaper`](tools/putpaper/README.md) 可按导出的 `paper` 保护组规则模拟网格准入，账本与规则绑定，重启不会静默切换规则。
+
+`3.118.0-rc1` 新增 [Put 保护组配置](docs/OPTION_PROTECTION_GROUP_CONFIG.md)。管理成员、期权子账户、覆盖与预算，仍未接交易执行。
+
+`3.117.0-rc1` 新增 [Binance BTC 现货网格归属库存恢复](docs/OWNED_SPOT_INVENTORY_RECOVERY.md)。核对原槽位及逐笔成交和费用后才能恢复，默认不启用。
+
+`3.116.0-rc1` 新增 [`putpaper` 模拟准入](tools/putpaper/README.md)，用独立 SQLite 演练保护额度、部分成交、撤单核实及重启恢复。
+
+`3.115.0-rc1` 新增 Deribit 子账户只读持仓与 QuantMesh 管理员网格账本观测。净库存和保费预算仍需核实并导入，采集不改变交易运行状态。
+
+`3.114.0-rc1` 的 Put 影子工具可采集 Deribit 公开盘口，并与本地导入的脱敏账户快照一起评估。工具不连接交易账户，不改变 Bot 状态。
+
+`3.113.0-rc1` 新增 BTC 现货多头网格的 Put 影子报告。用离线快照查看现有保护额度、拟买 Put 与保费上限，提供 JSON 和 Markdown 输出。使用方式见 [Put 影子报告](tools/putshadow/README.md)。
 
 `3.112.0-rc12` 起，创建网页网格 replay 优化任务的预检继承 HTTP 请求取消并设有固定超时，校验和采用有文件大小上限的分块读取；任务仍在实际启动时再次读取行情。网页网格 replay 优化在占运行名额之前先读取本地已校验行情。缺一天或校验失败时不占名额，不会把下一个任务挡成「已有任务运行中」。任务开跑时会再读一次。未连接真实账户验收，也不代表盈利。
 

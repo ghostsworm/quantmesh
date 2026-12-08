@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "source": "Binance Vision BTCUSDC 1m, Tardis Deribit book_snapshot_5, Deribit btc_usdc delivery index",
+  "instrument": "BTC_USDC-1JUL26-59000-P",
+  "strike_usd_cents": 5900000,
+  "expiry": "2026-07-01T08:00:00Z",
+  "step_sec": 600,
+  "protection_cutoff_sec": 600,
+  "minimum_sat": 1000000,
+  "step_sat": 1000000,
+  "quotes": [
+    {
+      "at": "2026-07-01T07:30:00Z",
+      "book_observed_at": "2026-07-01T07:28:42.402641Z",
+      "spot_usd_cents": 5867637,
+      "bid_micros_per_btc": 10000000,
+      "asks": [{"price_micros_per_btc": 2100000000, "quantity_sat": 55000000}]
+    },
+    {
+      "at": "2026-07-01T07:40:00Z",
+      "book_observed_at": "2026-07-01T07:34:18.657740Z",
+      "spot_usd_cents": 5865571,
+      "bid_micros_per_btc": 10000000,
+      "asks": [{"price_micros_per_btc": 2100000000, "quantity_sat": 55000000}]
+    },
+    {
+      "at": "2026-07-01T07:50:00Z",
+      "book_observed_at": "2026-07-01T07:49:50.820606Z",
+      "spot_usd_cents": 5870983,
+      "bid_micros_per_btc": 195000000,
+      "asks": [
+        {"price_micros_per_btc": 470000000, "quantity_sat": 800000000},
+        {"price_micros_per_btc": 2100000000, "quantity_sat": 55000000}
+      ]
+    }
+  ],
+  "delivery": {
+    "at": "2026-07-01T08:00:00Z",
+    "spot_usd_cents": 5871260,
+    "index_usd_cents": 5864917,
+    "fee_usdc_micros": 100000
+  }
+}

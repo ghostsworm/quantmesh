@@ -51,7 +51,7 @@ func (oe *ExchangeOrderExecutor) CancelOwnedOpeningOrders(ctx context.Context) e
 	}
 	var problems []error
 	for _, intent := range intents {
-		if !intent.opening || intent.request.Symbol != oe.symbol {
+		if !intent.opening || intent.request.Symbol != oe.symbol || (intent.rejected && !intent.unknown && intent.order == nil) {
 			continue
 		}
 		if intent.order != nil && terminalOrderStatus(intent.order.Status) && !intent.unknown {
@@ -70,10 +70,15 @@ func (oe *ExchangeOrderExecutor) CancelOwnedOpeningOrders(ctx context.Context) e
 				continue
 			}
 			if live.ClientOrderID == intent.request.ClientOrderID || live.ClientOrderID == prefixed || (id > 0 && live.OrderID == id) {
-				id = live.OrderID
-				if err := oe.exchange.CancelOrder(ctx, oe.symbol, id); err != nil {
-					problems = append(problems, fmt.Errorf("cancel owned order %d: %w", id, err))
+				if intent.putOpeningGroup != "" {
+					if err := oe.cancelProtectedSpotOpening(ctx, intent, live, id); err != nil {
+						problems = append(problems, err)
+						break
+					}
+				} else if err := oe.exchange.CancelOrder(ctx, oe.symbol, live.OrderID); err != nil {
+					problems = append(problems, fmt.Errorf("cancel owned order %d: %w", live.OrderID, err))
 				}
+				id = live.OrderID
 				break
 			}
 		}
@@ -111,6 +116,20 @@ func (oe *ExchangeOrderExecutor) CancelOwnedOpeningOrders(ctx context.Context) e
 	oe.exposureCancellationPending = false
 	oe.exposureLimitMu.Unlock()
 	oe.reconcileExposureLimitBlock()
+	return nil
+}
+
+func (oe *ExchangeOrderExecutor) cancelProtectedSpotOpening(ctx context.Context, intent ownedIntent, active *exchange.Order, id int64) error {
+	canceller, ok := oe.exchange.(interface {
+		CancelSpotOpeningForRecovery(context.Context, string, int64, string) error
+	})
+	if !ok || active.OrderID <= 0 || (id > 0 && active.OrderID != id) || active.Symbol != oe.symbol || active.Side != exchange.SideBuy ||
+		!oe.matchesOwnedClientOrderID(intent.request.ClientOrderID, active.ClientOrderID) {
+		return fmt.Errorf("Put-protected opening cancellation lacks exact venue identity")
+	}
+	if err := canceller.CancelSpotOpeningForRecovery(ctx, oe.symbol, active.OrderID, active.ClientOrderID); err != nil {
+		return fmt.Errorf("cancel Put-protected opening %d: %w", active.OrderID, err)
+	}
 	return nil
 }
 

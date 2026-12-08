@@ -83,25 +83,36 @@ func (oe *ExchangeOrderExecutor) verifyPersistedSettledIntent(ctx context.Contex
 }
 
 type persistedIntent struct {
-	Version       int
-	Scope         execution.IntentScope
-	Request       OrderRequest
-	Opening       bool
-	Order         *Order
-	Unknown       bool
-	LedgerPending bool
-	LedgerReason  string
-	LedgerPayload json.RawMessage `json:"LedgerPayload,omitempty"`
-	Rejected      bool
-	Settled       bool
-	Attempts      int
-	AttemptPrice  float64
+	Version         int
+	Scope           execution.IntentScope
+	Request         OrderRequest
+	Opening         bool
+	PutOpeningGroup string `json:"PutOpeningGroup,omitempty"`
+	Order           *Order
+	Unknown         bool
+	LedgerPending   bool
+	LedgerReason    string
+	LedgerPayload   json.RawMessage `json:"LedgerPayload,omitempty"`
+	Rejected        bool
+	Settled         bool
+	Attempts        int
+	AttemptPrice    float64
 }
 
 // ConfigureIntentJournal runs before Initialize/StartAll. Recovered orders are
 // NOT economically settled merely because the venue status is terminal. Keep
 // their identities and block opening until full strategy reconciliation exists.
 func (oe *ExchangeOrderExecutor) ConfigureIntentJournal(ctx context.Context, journal execution.IntentJournal, scope execution.IntentScope) error {
+	return oe.configureIntentJournal(ctx, journal, scope, true)
+}
+
+// ConfigureOwnedSpotIntentJournal leaves zero-fill observations for the paired
+// slot-and-venue startup reconciler instead of settling just the journal.
+func (oe *ExchangeOrderExecutor) ConfigureOwnedSpotIntentJournal(ctx context.Context, journal execution.IntentJournal, scope execution.IntentScope) error {
+	return oe.configureIntentJournal(ctx, journal, scope, false)
+}
+
+func (oe *ExchangeOrderExecutor) configureIntentJournal(ctx context.Context, journal execution.IntentJournal, scope execution.IntentScope, autoZeroFill bool) error {
 	oe.intentMu.Lock()
 	locked := true
 	defer func() {
@@ -208,7 +219,7 @@ func (oe *ExchangeOrderExecutor) ConfigureIntentJournal(ctx context.Context, jou
 				loadedIntents[r.ClientOrderID] = intent
 				continue
 			}
-			if isVerifiedZeroFillTerminalIntent(intent, oe.symbol) {
+			if autoZeroFill && isVerifiedZeroFillTerminalIntent(intent, oe.symbol) {
 				// A previously stored websocket terminal status is not venue proof.
 				// Keep it in the owned set and re-query the venue before clearing the
 				// startup recovery gate.
@@ -317,7 +328,7 @@ func (oe *ExchangeOrderExecutor) decodeJournalIntent(r execution.IntentJournalRe
 	if len(p.LedgerPayload) > 0 && (!p.LedgerPending || p.Order == nil || !terminalOrderStatus(p.Order.Status) || len(p.LedgerPayload) > maxTradeLedgerReplayBytes) {
 		return nil, fmt.Errorf("persisted trade ledger replay state invalid")
 	}
-	return &ownedIntent{request: p.Request, opening: p.Opening, order: p.Order, unknown: p.Unknown, ledgerPending: p.LedgerPending, ledgerReason: p.LedgerReason,
+	return &ownedIntent{request: p.Request, opening: p.Opening, putOpeningGroup: p.PutOpeningGroup, order: p.Order, unknown: p.Unknown, ledgerPending: p.LedgerPending, ledgerReason: p.LedgerReason,
 		ledgerPayload: append([]byte(nil), p.LedgerPayload...), rejected: p.Rejected, settled: p.Settled, revision: r.Revision, attempts: p.Attempts, attemptPrice: p.AttemptPrice}, nil
 }
 
@@ -328,7 +339,12 @@ func (oe *ExchangeOrderExecutor) saveJournalIntentLocked(intent *ownedIntent) er
 	if oe.intentJournal == nil || !oe.journalLoaded {
 		return fmt.Errorf("intent journal unavailable")
 	}
-	data, err := json.Marshal(persistedIntent{Version: 1, Scope: oe.intentScope, Request: intent.request, Opening: intent.opening,
+	if intent.putOpeningGroup != "" {
+		if _, ok := oe.intentJournal.(execution.PutOpeningReservationJournal); !ok {
+			return execution.ErrPutOpeningUnverified
+		}
+	}
+	data, err := json.Marshal(persistedIntent{Version: 1, Scope: oe.intentScope, Request: intent.request, Opening: intent.opening, PutOpeningGroup: intent.putOpeningGroup,
 		Order: intent.order, Unknown: intent.unknown, LedgerPending: intent.ledgerPending, LedgerReason: intent.ledgerReason, LedgerPayload: intent.ledgerPayload,
 		Rejected: intent.rejected, Settled: intent.settled, Attempts: intent.attempts, AttemptPrice: intent.attemptPrice})
 	if err != nil {
@@ -338,6 +354,9 @@ func (oe *ExchangeOrderExecutor) saveJournalIntentLocked(intent *ownedIntent) er
 	defer cancel()
 	expected := intent.revision
 	if err := oe.intentJournal.SaveExecutionIntent(ctx, oe.intentScopeKey, intent.request.ClientOrderID, expected, data); err != nil {
+		if expected == 0 && intent.putOpeningGroup != "" && errors.Is(err, execution.ErrPutOpeningUnverified) {
+			return execution.ErrPutOpeningUnverified
+		}
 		record, found, readErr := readIntentJournalRecord(ctx, oe.intentJournal, oe.intentScopeKey, intent.request.ClientOrderID)
 		if readErr == nil && found && record.Revision == expected+1 && bytes.Equal(record.Payload, data) {
 			intent.revision = record.Revision

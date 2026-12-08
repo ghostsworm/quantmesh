@@ -117,7 +117,6 @@ func retryRuntimeExposureBootstrapAfterStrategyRecovery(ctx context.Context, cfg
 	if err := bootstrapRuntimeExposure(ctx, executor, gate, ex, backend, scope, book, spm, inventory, restored); err != nil {
 		return err
 	}
-	spm.MarkGridRuntimeVenueFlatVerified()
 	spm.CompleteReconciliation()
 	return nil
 }

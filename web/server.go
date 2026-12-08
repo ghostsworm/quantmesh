@@ -186,6 +186,7 @@ func SetupRoutesWithConfig(r *gin.Engine, cfg *config.Config) {
 
 			protected.GET("/bots/:id", getBotByID)
 			protected.GET("/bots/:id/account-balances", getBotAccountBalances)
+			protected.GET("/bots/:id/put-shadow-evidence", getPutShadowGridEvidence)
 			protected.DELETE("/bots/:id", deleteBot)
 			protected.POST("/bots/:id/start", postBotStart)
 			protected.POST("/bots/:id/stop", postBotStop)
@@ -396,6 +397,10 @@ func SetupRoutesWithConfig(r *gin.Engine, cfg *config.Config) {
 			// 配置管理API
 			protected.GET("/config", getConfigHandler)
 			protected.GET("/config/json", getConfigJSONHandler)
+			protected.GET("/option-protection-groups", getOptionProtectionGroups)
+			protected.PUT("/option-protection-groups", putOptionProtectionGroups)
+			protected.GET("/option-protection-groups/:id/status", getOptionProtectionGroupStatus)
+			protected.POST("/option-protection-groups/:id/observe", postPutGridObservation)
 			protected.POST("/config/validate", validateConfigHandler)
 			protected.POST("/config/validate-yaml", validateConfigYAMLHandler)
 			protected.POST("/config/preview", previewConfigHandler)

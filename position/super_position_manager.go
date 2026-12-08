@@ -884,6 +884,9 @@ func (spm *SuperPositionManager) GetOpeningPauseReason() string {
 	}
 	sources := spm.openingGate.Sources()
 	for _, source := range sources {
+		if strings.HasPrefix(source, execution.OptionProtectionOpeningSourcePrefix) {
+			return "Put 保护尚无可核验的实盘证据，禁止新增开仓"
+		}
 		if strings.HasPrefix(source, "single_leg_group:") {
 			return "对冲组仍存在未运行腿，等待组状态恢复一致"
 		}

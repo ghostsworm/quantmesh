@@ -290,7 +290,10 @@ func putBotConfigFile(c *gin.Context) {
 }
 
 func persistStoppedBotConfigFile(c *gin.Context, botID string, req *config.BotConfigFile) {
-
+	// The legacy endpoint writes the mirror before main-config validation.
+	if rejectProtectionMemberMirrorChange(c, botID) {
+		return
+	}
 	existed, err := botConfigSnapshotExists(botID)
 	if err != nil {
 		logger.Error("檢查 Bot 配置是否存在失敗: %v", err)
@@ -364,7 +367,9 @@ func deleteBotConfigFile(c *gin.Context) {
 }
 
 func deleteStoppedBotConfigFile(c *gin.Context, botID string) {
-
+	if rejectProtectionMemberMirrorChange(c, botID) {
+		return
+	}
 	if configManager != nil {
 		cfg, err := GetLatestConfig()
 		if err == nil && cfg != nil {
@@ -422,6 +427,9 @@ func putBotStrategyConfig(c *gin.Context) {
 		return
 	}
 
+	if rejectProtectionMemberMirrorChange(c, botID) {
+		return
+	}
 	var req StrategyConfigUpdateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondError(c, http.StatusBadRequest, "error.invalid_request", err)
@@ -495,6 +503,9 @@ func addBotStrategy(c *gin.Context) {
 		return
 	}
 
+	if rejectProtectionMemberMirrorChange(c, botID) {
+		return
+	}
 	var strategy config.BotStrategyConfig
 	if err := c.ShouldBindJSON(&strategy); err != nil {
 		respondError(c, http.StatusBadRequest, "error.invalid_request", err)
@@ -561,6 +572,9 @@ func removeBotStrategy(c *gin.Context) {
 		return
 	}
 
+	if rejectProtectionMemberMirrorChange(c, botID) {
+		return
+	}
 	var index int
 	if _, err := fmt.Sscanf(strategyIndex, "%d", &index); err != nil {
 		respondError(c, http.StatusBadRequest, "error.invalid_strategy_index")

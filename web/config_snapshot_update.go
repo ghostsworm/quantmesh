@@ -20,7 +20,12 @@ func (fcm *FileConfigManager) updateConfigFromSnapshot(ctx context.Context, base
 	if err := ctx.Err(); err != nil {
 		return errors.Join(errConfigSaveCancelledBeforePersistence, err)
 	}
-	snapshot, err := cloneConfigSnapshot(next)
+	// Check before cloning, since omitempty cannot distinguish explicitly empty from omitted.
+	candidate := *next
+	if err := preserveOptionProtectionGroups(baseline, &candidate); err != nil {
+		return err
+	}
+	snapshot, err := cloneConfigSnapshot(&candidate)
 	if err != nil {
 		return err
 	}

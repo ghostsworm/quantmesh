@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -585,6 +586,33 @@ func SaveConfigMigrationSnapshots(ctx context.Context, st Storage, appJSON []byt
 
 // upsertAppConfigTx 寫入主配置與歷史（同一事務）
 func upsertAppConfigTx(ctx context.Context, tx *sql.Tx, dbType string, schemaVersion int, contentJSON string, operator, source string) (int, error) {
+	return upsertAppConfigTxAtRevision(ctx, tx, dbType, schemaVersion, contentJSON, operator, source, 0)
+}
+
+var ErrAppConfigRevisionChanged = errors.New("app_config revision changed")
+
+// SaveAppConfigDocumentAtRevision updates only the main document and history.
+// It does not touch per-Bot snapshots. A stale writer cannot replace a newer revision.
+func (s *SQLStorage) SaveAppConfigDocumentAtRevision(ctx context.Context, expected int, content, operator, source string) (int, error) {
+	if expected < 1 || strings.TrimSpace(content) == "" {
+		return 0, fmt.Errorf("main configuration content and expected revision are required")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	rev, err := upsertAppConfigTxAtRevision(ctx, tx, s.dbType, 1, content, operator, source, expected)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return rev, nil
+}
+
+func upsertAppConfigTxAtRevision(ctx context.Context, tx *sql.Tx, dbType string, schemaVersion int, contentJSON string, operator, source string, expected int) (int, error) {
 	protectedContent, err := protectAppConfigSecrets(contentJSON, dbType != "mysql")
 	if err != nil {
 		return 0, err
@@ -616,11 +644,31 @@ func upsertAppConfigTx(ctx context.Context, tx *sql.Tx, dbType string, schemaVer
 	if dbType == "mysql" {
 		histTimeExpr = `CURRENT_TIMESTAMP`
 	}
+	if expected > 0 {
+		if !curRev.Valid || curRev.Int64 != int64(expected) {
+			return 0, ErrAppConfigRevisionChanged
+		}
+		query := fmt.Sprintf(`UPDATE app_config SET schema_version = ?, content = ?, revision = ?, content_hash = ?, updated_at = %s WHERE id = ? AND revision = ?`, histTimeExpr)
+		result, err := tx.ExecContext(ctx, query, schemaVersion, contentJSON, nextRev, hash, appConfigSingletonID, expected)
+		if err != nil {
+			return 0, err
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if rows != 1 {
+			return 0, ErrAppConfigRevisionChanged
+		}
+	}
 	qHist := fmt.Sprintf(`
 		INSERT INTO app_config_history (revision, content, content_hash, operator, source, created_at)
 		VALUES (?, ?, ?, ?, ?, %s)`, histTimeExpr)
 	if _, err := tx.ExecContext(ctx, qHist, nextRev, contentJSON, hash, nullStr(operator), nullStr(source)); err != nil {
 		return 0, err
+	}
+	if expected > 0 {
+		return nextRev, nil
 	}
 
 	if dbType == "mysql" {

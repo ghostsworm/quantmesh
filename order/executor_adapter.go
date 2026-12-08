@@ -143,6 +143,7 @@ type ExchangeOrderExecutor struct {
 	intentScope                  execution.IntentScope
 	intentScopeKey               string
 	journalRequired              bool
+	putOpeningGroup              string // configured at startup; does not remove the runtime deny-only hold
 	journalLoaded                bool
 	submissionGate               execution.OpeningGate // all ordinary submissions, including closes
 	reconciliationSequence       atomic.Uint64
@@ -387,6 +388,7 @@ func (oe *ExchangeOrderExecutor) placeOrderContext(ctx context.Context, req *Ord
 	priceDecimals := req.PriceDecimals
 	maxRetries := orderMaxRetries
 	recoveryPermitConsumed := false
+	physicalAttemptStarted := false
 	if recovery != nil {
 		maxRetries = 0
 		postOnlyMaxAttempts = 0
@@ -414,18 +416,19 @@ func (oe *ExchangeOrderExecutor) placeOrderContext(ctx context.Context, req *Ord
 			}
 		}
 		exchangeReq := &exchange.OrderRequest{
-			Symbol:        req.Symbol,
-			Side:          exchange.Side(req.Side),
-			Type:          orderType,
-			TimeInForce:   tif,
-			Quantity:      req.Quantity,
-			Price:         orderPrice,
-			PriceDecimals: req.PriceDecimals,
-			ReduceOnly:    req.ReduceOnly,
-			PostOnly:      req.PostOnly,
-			ClientOrderID: req.ClientOrderID, // 傳遞自定义订單ID
-			StrategyName:  req.StrategyName,  // 傳遞策略名称
-			StrategyType:  req.StrategyType,  // 傳遞策略類型
+			Symbol:               req.Symbol,
+			Side:                 exchange.Side(req.Side),
+			Type:                 orderType,
+			TimeInForce:          tif,
+			Quantity:             req.Quantity,
+			Price:                orderPrice,
+			PriceDecimals:        req.PriceDecimals,
+			ReduceOnly:           req.ReduceOnly,
+			PostOnly:             req.PostOnly,
+			ClientOrderID:        req.ClientOrderID, // 傳遞自定义订單ID
+			StrategyName:         req.StrategyName,  // 傳遞策略名称
+			StrategyType:         req.StrategyType,  // 傳遞策略類型
+			RequireExactQuantity: oe.putOpeningGroup != "" && oe.isOpeningOrder(req),
 		}
 
 		// 呼叫交易所接口
@@ -444,6 +447,12 @@ func (oe *ExchangeOrderExecutor) placeOrderContext(ctx context.Context, req *Ord
 			if err := oe.openingAdmissionGuard(ctx); err != nil {
 				return nil, fmt.Errorf("opening admission guard rejected physical submission: %w", err)
 			}
+		}
+		if err := oe.verifyPutOpeningReservation(ctx, req); err != nil {
+			if physicalAttemptStarted {
+				return nil, errors.Join(execution.ErrOrderUnknown, err)
+			}
+			return nil, err
 		}
 		// Journal persistence can outlive the observation used for admission.
 		// Recheck after that wait, before each physical opening submission. This
@@ -472,6 +481,7 @@ func (oe *ExchangeOrderExecutor) placeOrderContext(ctx context.Context, req *Ord
 			}
 		}
 		callCtx, callCancel := context.WithTimeout(ctx, orderLookupTimeout)
+		physicalAttemptStarted = true
 		exchangeOrder, err := oe.exchange.PlaceOrder(callCtx, exchangeReq)
 		callCancel()
 		finishOpeningAttempt()

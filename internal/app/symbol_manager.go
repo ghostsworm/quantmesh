@@ -110,6 +110,8 @@ type SymbolRuntime struct {
 	capitalReservationBotID        string
 	capitalReservationClaims       []storage.AccountWalletCapitalClaim
 	capitalReservationStop         func()
+	putAuthorityRuntime            *gridPutAuthorityRuntime
+	putAuthorityStop               func(context.Context) error
 	ClampOpenControl               func(config.OpenPositionControl) (config.OpenPositionControl, error)
 	Stop                           func()
 	fundingIncomeCancel            context.CancelFunc
@@ -478,6 +480,10 @@ func startSymbolRuntime(
 	onRequestStop func(botID string),
 	startupPauseHolders []storage.OpeningPauseHolder,
 ) (*SymbolRuntime, error) {
+	putOpeningHold, err := gridPutStartupHold(baseCfg, symCfg)
+	if err != nil {
+		return nil, err
+	}
 	if symCfg.GetMarketType() == config.MarketTypeFundingCarry {
 		return startFundingCarrySymbolRuntime(ctx, baseCfg, symCfg, eventBus, storageService, distributedLock, onRequestStop, startupPauseHolders)
 	}
@@ -602,6 +608,14 @@ func startSymbolRuntime(
 	// 將 Bot 上的 strategies 合并到本交易对 localCfg，使实盘与 API 策略类型（如 trend_following）一致
 	if err := config.ApplyBotStrategiesToLocalConfig(&localCfg, &symCfg); err != nil {
 		return nil, fmt.Errorf("应用 Bot 策略配置失败: %w", err)
+	}
+	if config.IsOwnedSpotInventoryPolicy(localCfg.Trading.SpotInventoryPolicy) {
+		if localCfg.Strategies.Enabled {
+			return nil, fmt.Errorf("restore_owned is supported only by the single-grid runtime")
+		}
+		if err := validateOwnedSpotWalletConfig(baseCfg, symCfg); err != nil {
+			return nil, err
+		}
 	}
 	// Bot 級 R5 覆蓋（fee_aware_spread / regime_filter / inventory_skew / funding_rate.pricing_enabled 等），未設置項沿用全局
 	config.ApplyBotTradingOverrides(&localCfg, symCfg.TradingOverrides)
@@ -833,6 +847,11 @@ func startSymbolRuntime(
 	superPositionManager := position.NewSuperPositionManager(&localCfg, executorAdapter, exchangeAdapter, priceDecimals, quantityDecimals)
 	applyStartupOpeningPauseHolders(superPositionManager.OpeningGate(), startupPauseHolders)
 	superPositionManager.OpeningGate().ApplyAdmissionContext(ctx)
+	installGridPutOpeningHold(superPositionManager.OpeningGate(), putOpeningHold)
+	if putOpeningHold != "" {
+		exchangeExecutor.SetPutOpeningGroup(strings.TrimPrefix(putOpeningHold, execution.OptionProtectionOpeningSourcePrefix))
+		logger.InfoCtx(ctx, "[%s] Put protection opening hold installed (%s)", botID, putOpeningHold)
+	}
 	if capitalErr == nil {
 		if err := superPositionManager.SetVerifiedCapitalLimit(botCapitalBudget); err != nil {
 			return nil, fmt.Errorf("install verified Bot capital ceiling: %w", err)
@@ -879,6 +898,10 @@ func startSymbolRuntime(
 	}
 	intentScope := execution.IntentScope{Account: equityAccountScopeID(symCfg.Exchange, localCfg.Exchanges[symCfg.Exchange]),
 		Exchange: ex.GetName(), Market: ex.GetMarketType(), Symbol: symCfg.Symbol, Bot: botID}
+	putAuthorityRuntime, err := configureGridPutAuthorityRuntime(baseCfg, putOpeningHold, superPositionManager.OpeningGate(), exchangeExecutor, ex, intentBackend, intentScope)
+	if err != nil {
+		return nil, err
+	}
 	if storageService != nil {
 		runtimeStateKey, scopeErr := intentScope.Key()
 		if scopeErr != nil {
@@ -919,12 +942,18 @@ func startSymbolRuntime(
 		logger.ErrorCtx(ctx, "[%s] strategy exposure recovery incomplete; new opening remains blocked: %v", botID, signalStateLoadErr)
 		superPositionManager.OpeningGate().Block(runtimeExposureBootstrapBlock)
 	}
+	if superPositionManager.UsesOwnedSpotInventoryRecovery() && signalStateLoadErr != nil {
+		return nil, fmt.Errorf("verify strategy exposure before owned spot recovery: %w", signalStateLoadErr)
+	}
 	if signalStateLoadErr == nil {
 		if err := bootstrapRuntimeExposure(ctx, exchangeExecutor, superPositionManager.OpeningGate(), ex, intentBackend, intentScope, exposureBook, superPositionManager, signalInventory, signalStateRestored); err != nil {
+			if superPositionManager.UsesOwnedSpotInventoryRecovery() {
+				// Do not let ordinary initialization or periodic reconciliation reinterpret unproved spot inventory.
+				return nil, fmt.Errorf("owned spot recovery stopped before grid initialization: %w", err)
+			}
 			logger.ErrorCtx(ctx, "[%s] execution recovery incomplete; new opening remains blocked: %v", botID, err)
 		} else {
 			exposureBootstrap.MarkComplete()
-			superPositionManager.MarkGridRuntimeVenueFlatVerified()
 		}
 	}
 	if localCfg.CircuitBreaker.Enabled && localCfg.CircuitBreaker.Triggers.MaxDrawdown.Enabled {
@@ -2064,6 +2093,11 @@ func startSymbolRuntime(
 				[]accountWalletBalanceReader{accountWalletBalanceReaderForClaim(capitalClaim, ex, storageService)}, superPositionManager.OpeningGate(),
 				func(cancelCtx context.Context) error { return exchangeExecutor.CancelOwnedOpeningOrders(cancelCtx) })
 		}
+	}
+	if putAuthorityRuntime != nil {
+		rt.putAuthorityRuntime = putAuthorityRuntime
+		rt.putAuthorityStop = putAuthorityRuntime.start(ctx)
+		logger.InfoCtx(ctx, "[%s] Put verified_grid authority worker started; openings remain held until lease verification", botID)
 	}
 	ownershipLeaseTransferred = true
 	dynamicOwnedByRuntime = true

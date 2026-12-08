@@ -1,0 +1,17 @@
+{
+  "reference_usd_cents": 5902019,
+  "initial_inventory_sat": 10000000,
+  "grid_cash_usdc_micros": 3000000000,
+  "option_cash_usdc_micros": 500000000,
+  "spot_fee_bps": 10,
+  "spot_slippage_bps": 1,
+  "rungs": [
+    {"buy_usd_cents": 5900000, "sell_usd_cents": 5910000, "quantity_sat": 1000000},
+    {"buy_usd_cents": 5880000, "sell_usd_cents": 5890000, "quantity_sat": 1000000},
+    {"buy_usd_cents": 5860000, "sell_usd_cents": 5870000, "quantity_sat": 1000000}
+  ],
+  "put_sat": 10000000,
+  "min_coverage_ppm": 900000,
+  "put_strike_usd_cents": 5900000,
+  "put_fee_usdc_micros": 300000
+}

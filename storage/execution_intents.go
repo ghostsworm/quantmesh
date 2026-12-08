@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
+	"strconv"
 	"strings"
 
 	mysqlDriver "github.com/go-sql-driver/mysql"
@@ -72,8 +74,10 @@ func (s *SQLStorage) SaveExecutionIntent(ctx context.Context, key, cid string, e
 	if !validIntentScopeKey(key) || cid == "" || len(cid) > 191 || expected < 0 || expected == math.MaxInt64 || !json.Valid(payload) {
 		return fmt.Errorf("invalid execution intent write")
 	}
-	var result sql.Result
-	var err error
+	protected, err := decodePutIntent(key, cid, payload)
+	if err != nil {
+		return err
+	}
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return err
@@ -86,10 +90,29 @@ func (s *SQLStorage) SaveExecutionIntent(ctx context.Context, key, cid string, e
 			return err
 		}
 	}
+	if protected != nil {
+		return saveProtectedPutIntent(ctx, conn, key, cid, expected, payload, *protected)
+	}
+	return writeExecutionIntent(ctx, conn, key, cid, expected, payload, false)
+}
+
+type executionIntentWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func writeExecutionIntent(ctx context.Context, conn executionIntentWriter, key, cid string, expected int64, payload []byte, protected bool) error {
+	var result sql.Result
+	var err error
 	if expected == 0 {
 		result, err = conn.ExecContext(ctx, `INSERT INTO execution_intents (scope_key, client_order_id, revision, state_json) VALUES (?, ?, 1, ?)`, key, cid, string(payload))
 	} else {
-		result, err = conn.ExecContext(ctx, `UPDATE execution_intents SET state_json = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE scope_key = ? AND client_order_id = ? AND revision = ?`, string(payload), key, cid, expected)
+		query := `UPDATE execution_intents SET state_json = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE scope_key = ? AND client_order_id = ? AND revision = ?`
+		if !protected {
+			// A legacy writer cannot delete an existing Put binding to bypass
+			// reservation accounting on the next observation.
+			query += ` AND JSON_EXTRACT(state_json, '$.PutOpeningGroup') IS NULL`
+		}
+		result, err = conn.ExecContext(ctx, query, string(payload), key, cid, expected)
 	}
 	if err != nil {
 		var my *mysqlDriver.MySQLError
@@ -174,8 +197,10 @@ func (s *SQLStorage) HasLegacyExecutionHistory(ctx context.Context, scope execut
 }
 
 // HasVerifiedExecutionOrderIDs proves that every restored position's unique
-// entry order is present in the Bot's order ledger and in the already-validated
-// owner-scoped intent journal. Repeated/ambiguous entry IDs are not ownership
+// entry order is present in the Bot's durable execution records and in the
+// already-validated owner-scoped intent journal. Spot grids use the scoped fill
+// ledger because asynchronous summary order rows may lack owner identity.
+// Repeated/ambiguous entry IDs are not ownership
 // evidence and must be rejected by the caller.
 func (s *SQLStorage) HasVerifiedExecutionOrderIDs(ctx context.Context, scope execution.IntentScope, positions []execution.ExposurePosition) (bool, error) {
 	if len(positions) == 0 {
@@ -225,6 +250,7 @@ func (s *SQLStorage) HasVerifiedExecutionOrderIDs(ctx context.Context, scope exe
 					PositionSide  string
 					StrategyName  string
 					StrategyType  string
+					ExposureKey   string
 				}
 				Opening bool
 				Order   *struct {
@@ -252,8 +278,12 @@ func (s *SQLStorage) HasVerifiedExecutionOrderIDs(ctx context.Context, scope exe
 			}
 			position, needed := required[evidence.Order.OrderID]
 			if !needed || !evidence.Opening || !exposurePositionEntrySide(position.Leg, evidence.Request.Side) ||
-				!strings.EqualFold(evidence.Request.StrategyType, restoredExecutionStrategyType(position)) ||
+				(!strings.EqualFold(evidence.Request.StrategyType, restoredExecutionStrategyType(position)) &&
+					!(scope.Market == "spot" && position.Group == "grid" && evidence.Request.StrategyType == "" && evidence.Request.StrategyName == "" &&
+						strings.HasPrefix(evidence.Request.ExposureKey, "grid:LONG:"))) ||
 				(position.Group != "grid" && evidence.Request.StrategyName != position.Group) ||
+				(scope.Market == "spot" && position.Group == "grid" && (position.Key == "" || evidence.Request.ExposureKey != position.Key ||
+					position.EntryExecutedQty <= 0 || evidence.Order.ExecutedQty != position.EntryExecutedQty)) ||
 				(position.EntryClientOrderID != "" && position.EntryClientOrderID != evidence.Request.ClientOrderID) ||
 				!strings.EqualFold(evidence.Order.Side, evidence.Request.Side) ||
 				(evidence.Request.PositionSide != "" && !strings.EqualFold(evidence.Request.PositionSide, position.Leg)) ||
@@ -271,6 +301,9 @@ func (s *SQLStorage) HasVerifiedExecutionOrderIDs(ctx context.Context, scope exe
 		}
 	}
 
+	if scope.Market == "spot" {
+		return s.verifyRestoredSpotEntryFills(ctx, scope, required, journalFillQty)
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT order_id, client_order_id, side, filled_qty FROM orders WHERE exchange = ? AND market_type = ? AND account_scope = ? AND symbol = ? AND bot_id = ?`, scope.Exchange, scope.Market, scope.Account, scope.Symbol, scope.Bot)
 	if err != nil {
 		return false, err
@@ -306,6 +339,61 @@ func (s *SQLStorage) HasVerifiedExecutionOrderIDs(ctx context.Context, scope exe
 		return false, err
 	}
 	return len(verified) == len(required), nil
+}
+
+func (s *SQLStorage) verifyRestoredSpotEntryFills(ctx context.Context, scope execution.IntentScope, required map[int64]execution.ExposurePosition, journal map[int64]float64) (bool, error) {
+	if len(journal) != len(required) {
+		return false, nil
+	}
+	for id, lot := range required {
+		// The existing scope/time index limits the wallet slice. The bound also
+		// prevents recovery from consuming an unbounded single-order result.
+		rows, err := s.db.QueryContext(ctx, `SELECT trade_id, side, quantity, commission, commission_asset
+			FROM order_fills WHERE account_scope = ? AND exchange = ? AND market_type = ? AND symbol = ? AND bot_id = ? AND order_id = ? LIMIT 1001`,
+			scope.Account, scope.Exchange, scope.Market, scope.Symbol, scope.Bot, id)
+		if err != nil {
+			return false, fmt.Errorf("query owner-scoped spot entry fills: %w", err)
+		}
+		ok, err := matchRestoredSpotEntryFills(rows, lot, journal[id])
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func matchRestoredSpotEntryFills(rows *sql.Rows, lot execution.ExposurePosition, executed float64) (bool, error) {
+	defer rows.Close()
+	const maxRows = 1000
+	var gross, baseFees big.Rat
+	seen := make(map[string]bool)
+	for rows.Next() {
+		var id, side, asset string
+		var qty, fee float64
+		if err := rows.Scan(&id, &side, &qty, &fee, &asset); err != nil {
+			return false, fmt.Errorf("read owner-scoped spot entry fill: %w", err)
+		}
+		if id == "" || seen[id] || len(seen) >= maxRows || !exposurePositionEntrySide(lot.Leg, side) || qty <= 0 ||
+			math.IsNaN(qty) || math.IsInf(qty, 0) || fee < 0 || math.IsNaN(fee) || math.IsInf(fee, 0) || strings.TrimSpace(asset) == "" {
+			return false, nil
+		}
+		seen[id] = true
+		quantity, _ := new(big.Rat).SetString(strconv.FormatFloat(qty, 'f', -1, 64))
+		gross.Add(&gross, quantity)
+		if asset == "BTC" {
+			if fee > qty {
+				return false, nil
+			}
+			amount, _ := new(big.Rat).SetString(strconv.FormatFloat(fee, 'f', -1, 64))
+			baseFees.Add(&baseFees, amount)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("iterate owner-scoped spot entry fills: %w", err)
+	}
+	grossWant, _ := new(big.Rat).SetString(strconv.FormatFloat(executed, 'f', -1, 64))
+	netWant, _ := new(big.Rat).SetString(strconv.FormatFloat(lot.Quantity, 'f', -1, 64))
+	return len(seen) > 0 && gross.Cmp(grossWant) == 0 && new(big.Rat).Sub(&gross, &baseFees).Cmp(netWant) == 0, nil
 }
 
 func restoredExecutionStrategyType(position execution.ExposurePosition) string {

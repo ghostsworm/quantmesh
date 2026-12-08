@@ -135,28 +135,37 @@ type runtimeIntentBackend interface {
 }
 
 // The ordinary entry point permits only an empty venue account. Grid startup
-// may skip the futures-position emptiness check only when a separate bootstrap
-// reconciles the restored owner inventory exactly before seeding exposure.
+// may defer the futures-position emptiness check to the owner bootstrap. Only
+// the explicit spot recovery path may defer the spot-wallet check.
 // Neither an empty journal nor a terminal order implies settled strategy state.
 func configureRuntimeIntentJournal(ctx context.Context, executor *order.ExchangeOrderExecutor, gate *execution.OpeningGate, ex exchange.IExchange, backend runtimeIntentBackend, scope execution.IntentScope) error {
-	return configureRuntimeIntentJournalWithGridRecovery(ctx, executor, gate, ex, backend, scope, false)
+	return configureRuntimeIntentJournalWithGridRecovery(ctx, executor, gate, ex, backend, scope, false, false)
 }
 
-func configureRuntimeIntentJournalWithGridRecovery(ctx context.Context, executor *order.ExchangeOrderExecutor, gate *execution.OpeningGate, ex exchange.IExchange, backend runtimeIntentBackend, scope execution.IntentScope, allowRestoredFuturesPosition bool) error {
+func configureRuntimeIntentJournalWithGridRecovery(ctx context.Context, executor *order.ExchangeOrderExecutor, gate *execution.OpeningGate, ex exchange.IExchange, backend runtimeIntentBackend, scope execution.IntentScope, allowRestoredFuturesPosition, verifyOwnedSpotLater bool) error {
 	gate.Block(runtimeIntentBootstrapBlock)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := executor.ConfigureIntentJournal(ctx, backend, scope); err != nil {
+	loadJournal := executor.ConfigureIntentJournal
+	if verifyOwnedSpotLater {
+		loadJournal = executor.ConfigureOwnedSpotIntentJournal
+	}
+	if err := loadJournal(ctx, backend, scope); err != nil {
 		return err
 	}
-	legacy, err := backend.HasLegacyExecutionHistory(ctx, scope)
-	if err != nil {
-		return fmt.Errorf("verify legacy execution history: %w", err)
+	if !verifyOwnedSpotLater {
+		legacy, err := backend.HasLegacyExecutionHistory(ctx, scope)
+		if err != nil {
+			return fmt.Errorf("verify legacy execution history: %w", err)
+		}
+		if legacy {
+			return fmt.Errorf("legacy trading history requires migration and reconciliation")
+		}
 	}
-	if legacy {
-		return fmt.Errorf("legacy trading history requires migration and reconciliation")
-	}
-	if strings.EqualFold(scope.Market, "spot") {
+	// Owned spot verifies the exact wallet balance against durable fills after
+	// journal recovery. Spot GetPositions may represent that same wallet balance.
+	isSpot := strings.EqualFold(scope.Market, "spot")
+	if isSpot && !verifyOwnedSpotLater {
 		inventoryReader, ok := ex.(exchange.SpotInventoryReader)
 		if !ok {
 			return fmt.Errorf("spot exchange does not expose authoritative total base-asset inventory")
@@ -168,7 +177,7 @@ func configureRuntimeIntentJournalWithGridRecovery(ctx context.Context, executor
 		if math.IsNaN(balance) || math.IsInf(balance, 0) || balance < 0 || balance != 0 {
 			return fmt.Errorf("spot inventory requires owned lot reconciliation")
 		}
-	} else if !allowRestoredFuturesPosition {
+	} else if !isSpot && !allowRestoredFuturesPosition {
 		positions, err := queryShutdownPositions(ctx, ex, scope.Symbol)
 		if err != nil {
 			return err

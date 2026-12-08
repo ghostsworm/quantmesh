@@ -46,18 +46,19 @@ const (
 
 // OrderRequest 下單请求（通用）
 type OrderRequest struct {
-	Symbol        string
-	Side          Side
-	Type          OrderType
-	TimeInForce   TimeInForce
-	Quantity      float64
-	Price         float64 // 市價單可為0
-	ReduceOnly    bool    // 是否只减倉
-	PostOnly      bool    // 是否只做 Maker（Post Only）
-	PriceDecimals int     // 價格精度（用於格式化）
-	ClientOrderID string  // 自定义订單ID
-	StrategyName  string  // 策略名称（可選，用於日志追踪）
-	StrategyType  string  // 策略類型（可選，如 "grid", "dca", "martingale"）
+	Symbol               string
+	Side                 Side
+	Type                 OrderType
+	TimeInForce          TimeInForce
+	Quantity             float64
+	Price                float64 // 市價單可為0
+	ReduceOnly           bool    // 是否只减倉
+	PostOnly             bool    // 是否只做 Maker（Post Only）
+	PriceDecimals        int     // 價格精度（用於格式化）
+	ClientOrderID        string  // 自定义订單ID
+	StrategyName         string  // 策略名称（可選，用於日志追踪）
+	StrategyType         string  // 策略類型（可選，如 "grid", "dca", "martingale"）
+	RequireExactQuantity bool    // Venue normalization cannot change a protected reservation's size.
 }
 
 // Order 订單信息（通用）

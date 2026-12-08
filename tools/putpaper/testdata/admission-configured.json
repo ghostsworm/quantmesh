@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "group_id": "sim-btc-grid",
+  "seed": {
+    "group_id": "sim-btc-grid",
+    "at": "2026-01-10T12:00:00Z",
+    "inventory_sat_by_bot": {"grid-a": 10000000, "grid-b": 0},
+    "orders": [
+      {"order_id": "existing-a", "bot_id": "grid-a", "quantity_sat": 2000000, "filled_sat": 0, "status": "open"}
+    ],
+    "protection": {"revision": 1, "verified": true, "covered_sat": 7000000, "deadline": "2026-01-10T12:10:00Z"}
+  },
+  "events": [
+    {"event_id": "opening-b", "at": "2026-01-10T12:01:00Z", "kind": "reserve", "bot_id": "grid-b", "order_id": "new-b", "quantity_sat": 2000000},
+    {"event_id": "blocked-a", "at": "2026-01-10T12:01:00Z", "kind": "reserve", "bot_id": "grid-a", "order_id": "at-cap", "quantity_sat": 1}
+  ]
+}

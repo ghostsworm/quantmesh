@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "scope": {
+    "bot_id": "demo-testnet-grid",
+    "grid_account_id": "demo-testnet-grid-account",
+    "option_account_id": "deribit:testnet:123456",
+    "underlying": "BTC",
+    "market": "spot",
+    "direction": "long"
+  },
+  "policy": {"planned_exposure_btc": "0.1"}
+}

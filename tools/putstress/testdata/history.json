@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "source": "synthetic fixture for the historical input format",
+  "instrument": "BTC_USDC-31JAN26-90000-P",
+  "strike_usd_cents": 9000000,
+  "expiry": "2026-01-31T08:00:00Z",
+  "step_sec": 60,
+  "protection_cutoff_sec": 60,
+  "minimum_sat": 1000000,
+  "step_sat": 1000000,
+  "quotes": [
+    {
+      "at": "2026-01-31T07:57:00Z",
+      "book_observed_at": "2026-01-31T07:56:59Z",
+      "spot_usd_cents": 10000000,
+      "bid_micros_per_btc": 900000000,
+      "asks": [
+        {"price_micros_per_btc": 1000000000, "quantity_sat": 5000000},
+        {"price_micros_per_btc": 1100000000, "quantity_sat": 5000000}
+      ]
+    },
+    {
+      "at": "2026-01-31T07:58:00Z",
+      "book_observed_at": "2026-01-31T07:57:59Z",
+      "spot_usd_cents": 9600000,
+      "bid_micros_per_btc": 1400000000,
+      "asks": [{"price_micros_per_btc": 1600000000, "quantity_sat": 10000000}]
+    },
+    {
+      "at": "2026-01-31T07:59:00Z",
+      "book_observed_at": "2026-01-31T07:58:59Z",
+      "spot_usd_cents": 8800000,
+      "bid_micros_per_btc": 2200000000,
+      "asks": [{"price_micros_per_btc": 2400000000, "quantity_sat": 10000000}]
+    }
+  ],
+  "delivery": {
+    "at": "2026-01-31T08:00:00Z",
+    "spot_usd_cents": 8500000,
+    "index_usd_cents": 8600000,
+    "fee_usdc_micros": 1000000
+  }
+}

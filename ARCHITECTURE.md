@@ -1,6 +1,38 @@
 # QuantMesh 架构入口
 
-当前版本：`3.112.0-rc12`（开发中，未发布）。详细历史架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，本文记录当前应用边界与本轮验证链路。
+当前版本：`3.135.0-rc1`（开发中，未发布）。详细历史架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，本文记录当前应用边界与本轮验证链路。
+
+## Put 主网观测证据审计
+
+`POST /api/option-protection-groups/:id/observe` 由正式管理员触发。运行时核对持有的 Put 网格门闩、账户范围、Binance 账户挂单与 BTC 余额；严格确认 Deribit 只读身份与保护资格，再复核网格与配置摘要。只追加 `put_grid_observations`，与真实额度表隔离。不补标、接管或取消归属不明的旧订单。另提供正式管理员只读接口 `GET /api/option-protection-groups/:id/status` 与 WebUI 保护组状态面板（`OptionProtectionStatusPanel`），仅读取本地运行时内存状态与主库表，分列门闩来源、工作线程诊断（含存量缺口与允许新增量）、主库额度修订、活跃／旧修订预留汇总、Put 订单与保费预算账本（`2026120801_put_protection_orders`，不启用真实期权下单）及最新审计观测，不触发交易所请求或状态写入。见 [观测接口说明](docs/PUT_GRID_OBSERVATIONS.md)、[额度事务](docs/PUT_GRID_DURABLE_ADMISSION.md) 与 [Put 订单预算账本](docs/PUT_PROTECTION_ORDER_LEDGER.md)。
+
+## Deribit Put 测试网探针
+
+`puttestnet` 通过固定的测试网 JSON-RPC 地址、测试网标记和专用子账户验证隔离目标。只读预检可独立核对账户、合约与限额，不创建订单回执。买入先独占落盘回执，只执行一次限价请求；读取成交、撤单和交割时核对原订单与费用。工具不被生产启动、网格开仓或任何自动交易运行时引用。参见 [测试网验收说明](tools/puttestnet/README.md)。
+
+## Put 组合模拟与压力比较
+
+`putpaper -portfolio` 使用独立 v3 模拟库。网格库存、订单意图、Put 权利金预留、成交、结算及事件回执在同一事务内更新。模拟开仓只认已确认且证据未过期的 Put；未知请求保留预算及阻断。`putstress` 独立比较固定价格路径与假设成本，不读取真实订单或持仓；离线预检不授予交易能力。`putstress` 另支持导入带 SHA-256 的时间对齐历史盘口和交割指数。历史行情驱动 Put 的买入成本和估值，网格成交仍按同一价位穿越模型模拟。详见 [模拟说明](tools/putpaper/README.md#组合账本买入与结算) 与 [压力比较](tools/putstress/README.md)。
+
+## Put 保护组配置
+
+`option_protection_groups` 是 `app_config` 中的独立、版本化配置段。声明的账户不包含凭据。YAML 和数据库 JSON 共用严格校验；真实管理员通过专用 API 更新，列表 ETag 和数据库修订均校验，主文档与历史同事务保存。不写 Bot 镜像，不调用热更新、风控或订单执行。支持 `shadow` 与 `paper` 模式声明，`paper` 配置可显式导入离线准入；单 Bot 的 `shadow` 配置可导入计划预览。两者共用导出解析与规则摘要，不接入真实交易运行时。见 [保护组配置](docs/OPTION_PROTECTION_GROUP_CONFIG.md)。
+
+## Put 网格开仓门闩
+
+显式的 `hold_unverified` 在单 Bot 的影子组上启用。网格构造器先核对合并后的 Bot 范围，再把组专属来源装入共享 `OpeningGate`。执行器仍使用原有物理开仓授权和持仓约束；独立暂停不会被普通恢复移除。启用或解除通过 Bot 生命周期锁串行，只在停止后保存。不接管遗留订单，不将影子或模拟证据用于放行。有保护标签的开仓意图与额度预留共享 SQLite/MySQL 写事务，物理提交前核对预留和证据有效期；新增主库额度发布接口，按主网认证证据、策略指纹和意图修订校验后写入短期有效额度。显式启用的 `verified_grid` 在持仓快照屏障内发布额度，由本地期限检查和 SQL 预留共同约束提交。到期先封锁并核实自有开仓买单终止，再刷新。影子组继续只拒绝。见 [门闩启用说明](docs/PUT_GRID_OPENING_HOLD.md) 与 [额度事务](docs/PUT_GRID_DURABLE_ADMISSION.md)。
+
+## Binance 现货归属库存恢复
+
+`restore_owned` 在现有提交屏障内读取账户与槽位。先恢复并核对归属意图与逐笔成交账本，再用带终态、逐笔成交及手续费证据的 Binance 批次核对槽位净量。两轮账户级挂单和 BTC 余额核对通过后播种敞口账本，保留未归属本次恢复的暂停来源。已证明终态且本地从未入账的遗留开仓买单可在屏障下接管：零成交先保存槽位重放标记；带成交先原子写入 Bot 范围成交账本，再保存净量、成本与费用槽位快照，最后条件结算意图，重启从已落盘标记续核。显式选择 `restore_owned_cancel_openings` 时，先比对全账户活动订单、归属意图与尚未入账的开仓槽位，持久化成交游标下限，再逐笔撤单并重新拉取终态。已部分入账的槽位须以完整成交前缀核对本地累计量、费用和成本，之后才替换为终态快照。撤单回执只代表请求结果，不能替代终态、完整成交或余额核对。首次核对失败直接停止 Bot 启动；周期对账发现差异时不修剪或收编库存。不新增表，不把账户余额当作成本或归属证明。见 [使用范围与拒绝条件](docs/OWNED_SPOT_INVENTORY_RECOVERY.md)。
+
+## 保护性 Put 模拟准入
+
+`tools/putpaper` 将脱敏脚本交给 `option/paper`，以一个模拟保护组对应一个独立 SQLite 文件。组内共享库存与买单剩余量；确认保护量与开仓额度是不同字段。事务串行化额度比较、意图占额、成交转移和事件回执，借助稳定事件 ID 实现可重放恢复。保护证据、到期与具名暂停版本使用脚本逻辑时间。它不接入账户、订单执行器、主库或真实 Bot；脚本提供成交和撤销证据。导入保护组时，成员集合和开仓限制来自该配置，绑定库使用独立格式版本并记录所选组的规范化摘要。未绑定库的格式和重放行为保持不变。参见 [模拟准入用法](tools/putpaper/README.md) 与 [整体方案](docs/AUTOMATIC_PUT_GRID_PROTECTION_PLAN.md)。
+
+## 保护性 Put 影子预览
+
+`tools/putshadow` 在独立进程中读取版本化 JSON，将证据交给 `option/shadow` 进行精确十进制计算。默认离线，按快照时点评估。显式开启公开行情模式后，只向 Deribit 固定公开目录和盘口端点发送 GET，就地合并带时点的本地脱敏账户快照，按本次采集时点评估。输入的账户标签和仓位不会发送到行情接口。可单独启用 Deribit 子账户采集：短期限定权限令牌换取后，只读验证身份、持仓及挂单，不保存令牌。QuantMesh 采集走 `/api/bots/:id/put-shadow-evidence`，由正式管理员会话访问，在敞口账本锁内观察本 Bot 网格仓位与意图，不刷新报价或触发运行时风控。账本毛库存不替代净库存；真实行情、实际账户观测和导入证据分开标记，证据不足保持未知。使用与数据格式见 [Put 影子报告](tools/putshadow/README.md)。
 
 ## 应用与持久化
 

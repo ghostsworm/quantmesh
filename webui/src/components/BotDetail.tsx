@@ -109,6 +109,7 @@ import { buildBacktestUrl } from '../utils/backtestUrl'
 import BotRiskControlPanel from './BotRiskControlPanel'
 import BotRiskControlHistoryPanel from './BotRiskControlHistoryPanel'
 import OptionHedgePanel from './OptionHedgePanel'
+import OptionProtectionStatusPanel from './OptionProtectionStatusPanel'
 import StopWithCloseConfirmDialog from './StopWithCloseConfirmDialog'
 import { computeLiquidationPrice } from './ParamAdvisor'
 import { parseFundingPerpSpread } from '../utils/fundingPerpSpread'
@@ -1468,6 +1469,7 @@ const BotDetail: React.FC = () => {
                   riskTriggerMessage={bot.risk_trigger_message}
                 />
                 <BotRiskControlHistoryPanel botId={botId} />
+                <OptionProtectionStatusPanel botId={botId} />
                 <OptionHedgePanel botId={botId} />
               </VStack>
             )}
@@ -1972,6 +1974,17 @@ interface BotStrategyConfigPanelProps {
   onSaved?: () => void | Promise<void>
 }
 
+function readSpotInventoryPolicy(value: string) {
+  switch (value) {
+    case 'adopt_all':
+    case 'restore_owned':
+    case 'restore_owned_cancel_openings':
+      return value
+    default:
+      return 'conservative'
+  }
+}
+
 const BotStrategyConfigPanel: React.FC<BotStrategyConfigPanelProps> = ({ botId, bot, onSaved }) => {
   const { t } = useTranslation()
   const toast = useToast()
@@ -1997,7 +2010,9 @@ const BotStrategyConfigPanel: React.FC<BotStrategyConfigPanelProps> = ({ botId, 
   const [rocketTieredGridEnabled, setRocketTieredGridEnabled] = useState(false)
 
   /** 現貨網格：庫存接管策略 */
-  const [spotInventoryPolicy, setSpotInventoryPolicy] = useState<'conservative' | 'adopt_all'>('conservative')
+  const [spotInventoryPolicy, setSpotInventoryPolicy] = useState<ReturnType<typeof readSpotInventoryPolicy>>('conservative')
+  const isOwnedSpotPolicy = spotInventoryPolicy === 'restore_owned' || spotInventoryPolicy === 'restore_owned_cancel_openings'
+  const cancelSpotOpenings = spotInventoryPolicy === 'restore_owned_cancel_openings'
 
   // 非网格策略 / grid+trend 组合权重等专属参数（与 strategies[0].config 同步）
   const [strategyParamValues, setStrategyParamValues] = useState<Record<string, string>>({})
@@ -2055,7 +2070,7 @@ const BotStrategyConfigPanel: React.FC<BotStrategyConfigPanelProps> = ({ botId, 
       setRocketTieredGridEnabled(rtg?.enabled ?? false)
 
       const sip = cfg.spot_inventory_policy || ''
-      setSpotInventoryPolicy(sip === 'adopt_all' ? 'adopt_all' : 'conservative')
+      setSpotInventoryPolicy(readSpotInventoryPolicy(sip))
 
       const firstType = cfg.strategies?.[0]?.type || 'grid'
       const firstStratCfg = cfg.strategies?.[0]?.config as Record<string, unknown> | undefined
@@ -2120,7 +2135,7 @@ const BotStrategyConfigPanel: React.FC<BotStrategyConfigPanelProps> = ({ botId, 
           }
         : { enabled: false, tiers: [] }
 
-      if (bot.market_type === 'spot' && strategyUsesGridParams(strategyType)) {
+      if (bot.market_type === 'spot' && strategyUsesGridParams(strategyType) && spotInventoryPolicy !== 'restore_owned' && spotInventoryPolicy !== 'restore_owned_cancel_openings') {
         updateData.spot_inventory_policy = spotInventoryPolicy
       }
 
@@ -2177,7 +2192,7 @@ const BotStrategyConfigPanel: React.FC<BotStrategyConfigPanelProps> = ({ botId, 
       setRocketTieredGridEnabled(rtgReset?.enabled ?? false)
 
       const sipReset = String((cfg as { spot_inventory_policy?: string }).spot_inventory_policy || '')
-      setSpotInventoryPolicy(sipReset === 'adopt_all' ? 'adopt_all' : 'conservative')
+      setSpotInventoryPolicy(readSpotInventoryPolicy(sipReset))
 
       const firstType = cfg.strategies?.[0]?.type || 'grid'
       const firstStratCfg = cfg.strategies?.[0]?.config as Record<string, unknown> | undefined
@@ -2366,6 +2381,7 @@ const BotStrategyConfigPanel: React.FC<BotStrategyConfigPanelProps> = ({ botId, 
                 <FormLabel>{t('botDetail.strategy.spotInventoryPolicy')}</FormLabel>
                 <Select
                   value={spotInventoryPolicy}
+                  isDisabled={isOwnedSpotPolicy}
                   onChange={(e) => {
                     setSpotInventoryPolicy(e.target.value as 'conservative' | 'adopt_all')
                     setHasChanges(true)
@@ -2373,9 +2389,18 @@ const BotStrategyConfigPanel: React.FC<BotStrategyConfigPanelProps> = ({ botId, 
                 >
                   <option value="conservative">{t('botDetail.strategy.spotInventoryConservative')}</option>
                   <option value="adopt_all">{t('botDetail.strategy.spotInventoryAdoptAll')}</option>
+                  {isOwnedSpotPolicy && (
+                    <option value={spotInventoryPolicy}>
+                      {t(cancelSpotOpenings ? 'botDetail.strategy.spotInventoryCancelOpenings' : 'botDetail.strategy.spotInventoryRestoreOwned')}
+                    </option>
+                  )}
                 </Select>
                 <Text fontSize="xs" color="gray.500" mt={1}>
-                  {t('botDetail.strategy.spotInventoryPolicyHint')}
+                  {t(cancelSpotOpenings
+                    ? 'botDetail.strategy.spotInventoryCancelOpeningsHint'
+                    : isOwnedSpotPolicy
+                      ? 'botDetail.strategy.spotInventoryRestoreOwnedHint'
+                      : 'botDetail.strategy.spotInventoryPolicyHint')}
                 </Text>
               </FormControl>
             )}

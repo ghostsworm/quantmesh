@@ -42,16 +42,17 @@ func (w *binanceSpotWrapper) GetMarketType() string {
 
 func (w *binanceSpotWrapper) PlaceOrder(ctx context.Context, req *OrderRequest) (*Order, error) {
 	binanceReq := &binance.OrderRequest{
-		Symbol:        req.Symbol,
-		Side:          binance.Side(req.Side),
-		Type:          binance.OrderType(req.Type),
-		TimeInForce:   binance.TimeInForce(req.TimeInForce),
-		Quantity:      req.Quantity,
-		Price:         req.Price,
-		ReduceOnly:    false, // 現貨忽略
-		PostOnly:      req.PostOnly,
-		PriceDecimals: req.PriceDecimals,
-		ClientOrderID: req.ClientOrderID,
+		Symbol:               req.Symbol,
+		Side:                 binance.Side(req.Side),
+		Type:                 binance.OrderType(req.Type),
+		TimeInForce:          binance.TimeInForce(req.TimeInForce),
+		Quantity:             req.Quantity,
+		Price:                req.Price,
+		ReduceOnly:           false, // 現貨忽略
+		PostOnly:             req.PostOnly,
+		PriceDecimals:        req.PriceDecimals,
+		ClientOrderID:        req.ClientOrderID,
+		RequireExactQuantity: req.RequireExactQuantity,
 	}
 	binanceOrder, err := w.adapter.PlaceOrder(ctx, binanceReq)
 	if err != nil {
@@ -123,6 +124,10 @@ func (w *binanceSpotWrapper) CancelOrder(ctx context.Context, symbol string, ord
 	return w.adapter.CancelOrder(ctx, symbol, orderID)
 }
 
+func (w *binanceSpotWrapper) CancelSpotOpeningForRecovery(ctx context.Context, symbol string, orderID int64, clientID string) error {
+	return w.adapter.CancelSpotOpeningForRecovery(ctx, symbol, orderID, clientID)
+}
+
 func (w *binanceSpotWrapper) BatchCancelOrders(ctx context.Context, symbol string, orderIDs []int64) error {
 	return w.adapter.BatchCancelOrders(ctx, symbol, orderIDs)
 }
@@ -190,7 +195,7 @@ func (w *binanceSpotWrapper) GetAccountOpenOrders(ctx context.Context) ([]*Order
 		}
 		result = append(result, &Order{OrderID: item.OrderID, ClientOrderID: item.ClientOrderID, Symbol: item.Symbol,
 			Side: Side(item.Side), Type: OrderType(item.Type), Price: item.Price, Quantity: item.Quantity,
-			ExecutedQty: item.ExecutedQty, AvgPrice: item.AvgPrice, Status: OrderStatus(item.Status), UpdateTime: item.UpdateTime})
+			ExecutedQty: item.ExecutedQty, ExecutedQtyRaw: item.ExecutedQtyRaw, AvgPrice: item.AvgPrice, Status: OrderStatus(item.Status), UpdateTime: item.UpdateTime})
 	}
 	return result, nil
 }
@@ -252,6 +257,10 @@ func (w *binanceSpotWrapper) GetPositions(ctx context.Context, symbol string) ([
 
 func (w *binanceSpotWrapper) GetBalance(ctx context.Context, asset string) (float64, error) {
 	return w.adapter.GetBalance(ctx, asset)
+}
+
+func (w *binanceSpotWrapper) SpotInventoryBalance(ctx context.Context) (string, string, error) {
+	return w.adapter.GetSpotInventoryBalance(ctx)
 }
 
 func (w *binanceSpotWrapper) SpotInventoryQty(ctx context.Context) (float64, error) {

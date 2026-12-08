@@ -58,18 +58,19 @@ const (
 )
 
 type OrderRequest struct {
-	Symbol        string
-	Side          Side
-	Type          OrderType
-	TimeInForce   TimeInForce
-	Quantity      float64
-	Price         float64
-	ReduceOnly    bool
-	PostOnly      bool // 是否只做 Maker（使用 GTX）
-	PriceDecimals int
-	ClientOrderID string // 自定义订單ID
-	StrategyName  string // 策略名称（可選，用於日志追踪）
-	StrategyType  string // 策略類型（可選，如 "grid", "dca", "martingale"）
+	Symbol               string
+	Side                 Side
+	Type                 OrderType
+	TimeInForce          TimeInForce
+	Quantity             float64
+	Price                float64
+	ReduceOnly           bool
+	PostOnly             bool // 是否只做 Maker（使用 GTX）
+	PriceDecimals        int
+	ClientOrderID        string // 自定义订單ID
+	StrategyName         string // 策略名称（可選，用於日志追踪）
+	StrategyType         string // 策略類型（可選，如 "grid", "dca", "martingale"）
+	RequireExactQuantity bool
 }
 
 type Order struct {

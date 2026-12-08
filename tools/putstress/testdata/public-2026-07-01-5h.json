@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "source": "Binance Vision BTCUSDC 1m, Tardis Deribit book_snapshot_5, Deribit btc_usdc delivery index",
+  "instrument": "BTC_USDC-1JUL26-59000-P",
+  "strike_usd_cents": 5900000,
+  "expiry": "2026-07-01T08:00:00Z",
+  "step_sec": 3600,
+  "protection_cutoff_sec": 600,
+  "minimum_sat": 1000000,
+  "step_sat": 1000000,
+  "quotes": [
+    {"at": "2026-07-01T03:00:00Z", "book_observed_at": "2026-07-01T02:59:56.831031Z", "spot_usd_cents": 5902019, "bid_micros_per_btc": 240000000, "asks": [
+      {"price_micros_per_btc": 280000000, "quantity_sat": 153000000}, {"price_micros_per_btc": 285000000, "quantity_sat": 1300000000}, {"price_micros_per_btc": 290000000, "quantity_sat": 857000000}, {"price_micros_per_btc": 325000000, "quantity_sat": 500000000}, {"price_micros_per_btc": 330000000, "quantity_sat": 500000000}
+    ]},
+    {"at": "2026-07-01T04:00:00Z", "book_observed_at": "2026-07-01T03:59:49.860768Z", "spot_usd_cents": 5913266, "bid_micros_per_btc": 130000000, "asks": [
+      {"price_micros_per_btc": 185000000, "quantity_sat": 146000000}, {"price_micros_per_btc": 190000000, "quantity_sat": 1500000000}, {"price_micros_per_btc": 220000000, "quantity_sat": 500000000}, {"price_micros_per_btc": 230000000, "quantity_sat": 1000000000}
+    ]},
+    {"at": "2026-07-01T05:00:00Z", "book_observed_at": "2026-07-01T04:59:57.354002Z", "spot_usd_cents": 5927315, "bid_micros_per_btc": 70000000, "asks": [
+      {"price_micros_per_btc": 100000000, "quantity_sat": 126000000}, {"price_micros_per_btc": 105000000, "quantity_sat": 1300000000}, {"price_micros_per_btc": 110000000, "quantity_sat": 857000000}, {"price_micros_per_btc": 125000000, "quantity_sat": 500000000}, {"price_micros_per_btc": 145000000, "quantity_sat": 500000000}
+    ]},
+    {"at": "2026-07-01T06:00:00Z", "book_observed_at": "2026-07-01T05:59:48.983716Z", "spot_usd_cents": 5908762, "bid_micros_per_btc": 100000000, "asks": [
+      {"price_micros_per_btc": 140000000, "quantity_sat": 1428000000}, {"price_micros_per_btc": 145000000, "quantity_sat": 1500000000}, {"price_micros_per_btc": 180000000, "quantity_sat": 500000000}, {"price_micros_per_btc": 195000000, "quantity_sat": 500000000}
+    ]},
+    {"at": "2026-07-01T07:00:00Z", "book_observed_at": "2026-07-01T06:48:52.711794Z", "spot_usd_cents": 5869488, "bid_micros_per_btc": 10000000, "asks": [
+      {"price_micros_per_btc": 2100000000, "quantity_sat": 55000000}
+    ]}
+  ],
+  "delivery": {"at": "2026-07-01T08:00:00Z", "spot_usd_cents": 5871260, "index_usd_cents": 5864917, "fee_usdc_micros": 100000}
+}

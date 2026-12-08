@@ -21,11 +21,30 @@ const SpotInventoryPolicyConservative = "conservative"
 // SpotInventoryPolicyAdoptAll 現貨網格：將當前交易對對應的基礎幣餘額一次性接管為網格庫存（重啟後恢復賣單槽位）
 const SpotInventoryPolicyAdoptAll = "adopt_all"
 
+// SpotInventoryPolicyRestoreOwned restores only reconciled grid-owned spot inventory.
+const SpotInventoryPolicyRestoreOwned = "restore_owned"
+
+// SpotInventoryPolicyRestoreOwnedCancelOpenings permits scoped cancellation during startup recovery.
+const SpotInventoryPolicyRestoreOwnedCancelOpenings = "restore_owned_cancel_openings"
+
+func IsOwnedSpotInventoryPolicy(policy string) bool {
+	switch NormalizeSpotInventoryPolicy(policy) {
+	case SpotInventoryPolicyRestoreOwned, SpotInventoryPolicyRestoreOwnedCancelOpenings:
+		return true
+	default:
+		return false
+	}
+}
+
 // NormalizeSpotInventoryPolicy 歸一化現貨庫存策略；空或未知值回退為 conservative
 func NormalizeSpotInventoryPolicy(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case SpotInventoryPolicyAdoptAll:
 		return SpotInventoryPolicyAdoptAll
+	case SpotInventoryPolicyRestoreOwned:
+		return SpotInventoryPolicyRestoreOwned
+	case SpotInventoryPolicyRestoreOwnedCancelOpenings:
+		return SpotInventoryPolicyRestoreOwnedCancelOpenings
 	default:
 		return SpotInventoryPolicyConservative
 	}
@@ -340,6 +359,9 @@ type Config struct {
 
 	// Bot 組（跨市場對沖：合約+現貨等）
 	BotGroups []BotGroup `yaml:"bot_groups"`
+
+	// OptionProtectionGroups declares observational and simulated Put policies only.
+	OptionProtectionGroups []OptionProtectionGroup `yaml:"option_protection_groups,omitempty" json:"option_protection_groups,omitempty"`
 
 	Trading struct {
 		// BotID 運行時標識（不持久化），用於日誌區分同交易所同幣多實例
@@ -2203,6 +2225,9 @@ func (c *Config) Validate() error {
 	c.SyncSymbolsFromBots()
 
 	if err := c.validateGridR5Features(); err != nil {
+		return err
+	}
+	if err := c.ValidateOptionProtectionGroups(); err != nil {
 		return err
 	}
 

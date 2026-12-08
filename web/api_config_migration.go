@@ -64,6 +64,10 @@ func exportConfigMigrationHandler(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	if !isProtectionGroupsAdmin(c) && migrationHasProtectionGroups(bundle) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "admin_session_required"})
+		return
+	}
 	data, err := json.MarshalIndent(bundle, "", "  ")
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "序列化迁移包失败: " + err.Error()})
@@ -71,6 +75,20 @@ func exportConfigMigrationHandler(c *gin.Context) {
 	}
 	filename := "quantmesh_config_migration_" + time.Now().Format("20060102_150405") + ".json"
 	serveExport(c, data, "application/json", filename)
+}
+
+func migrationHasProtectionGroups(bundle *configMigrationBundle) bool {
+	if bundle.RuntimeConfig != nil && len(bundle.RuntimeConfig.OptionProtectionGroups) != 0 {
+		return true
+	}
+	if bundle.Database == nil || bundle.Database.AppConfig == nil {
+		return false
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(bundle.Database.AppConfig.Content, &raw); err != nil {
+		return true
+	}
+	return len(raw["option_protection_groups"]) != 0
 }
 
 func importConfigMigrationHandler(c *gin.Context) {
@@ -179,6 +197,32 @@ func applyConfigMigrationBundle(ctx context.Context, bundle *configMigrationBund
 	}
 
 	oldConfig, _ := fileConfigManager.GetConfig()
+	if oldConfig != nil {
+		if err := preserveOptionProtectionGroups(oldConfig, cfg); err != nil {
+			return nil, err
+		}
+		if err := cfg.ValidateOptionProtectionGroups(); err != nil {
+			return nil, err
+		}
+	} else if len(cfg.OptionProtectionGroups) != 0 {
+		return nil, fmt.Errorf("import base configuration before adding option protection groups through the administrator endpoint")
+	}
+	// Preserve raw migration metadata (e.g. security) while updating this one section.
+	if len(cfg.OptionProtectionGroups) != 0 {
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(appJSON, &raw); err != nil {
+			return nil, err
+		}
+		encoded, err := json.Marshal(cfg.OptionProtectionGroups)
+		if err != nil {
+			return nil, err
+		}
+		raw["option_protection_groups"] = encoded
+		appJSON, err = json.Marshal(raw)
+		if err != nil {
+			return nil, err
+		}
+	}
 	diff := config.DiffConfig(oldConfig, cfg)
 
 	if primaryStorageForAppConfig == nil {
@@ -188,7 +232,25 @@ func applyConfigMigrationBundle(ctx context.Context, bundle *configMigrationBund
 	if err != nil {
 		return nil, err
 	}
+	snapshot, err := cloneConfigSnapshot(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("复制导入配置快照失败: %w", err)
+	}
+	var previousGroups []config.OptionProtectionGroup
+	if oldConfig != nil {
+		previousGroups = oldConfig.OptionProtectionGroups
+	}
+	fileConfigManager.mu.Lock()
+	current := fileConfigManager.currentConfig
+	if current != nil && protectionGroupDigest(current.OptionProtectionGroups) != protectionGroupDigest(previousGroups) {
+		fileConfigManager.mu.Unlock()
+		return nil, errOptionProtectionRevision
+	}
 	appRev, err := storage.SaveConfigMigrationSnapshots(ctx, primaryStorageForAppConfig, appJSON, botConfigs, "web", "config_migration_import")
+	if err == nil {
+		fileConfigManager.currentConfig = snapshot
+	}
+	fileConfigManager.mu.Unlock()
 	if err != nil {
 		return nil, fmt.Errorf("原子写入 app_config 与 bot_configs 失败: %w", err)
 	}
@@ -203,9 +265,6 @@ func applyConfigMigrationBundle(ctx context.Context, bundle *configMigrationBund
 		writtenFiles++
 	}
 
-	if err := fileConfigManager.SetRuntimeConfig(cfg); err != nil {
-		return nil, fmt.Errorf("复制导入配置快照失败: %w", err)
-	}
 	notifyNewsMonitorRuntimeSync(cfg)
 	if configHotReloader != nil {
 		_, _ = configHotReloader.UpdateConfig(cfg)

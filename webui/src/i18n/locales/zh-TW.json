@@ -311,6 +311,10 @@
     "strategy": {
       "spotInventoryPolicy": "現貨庫存策略",
       "spotInventoryPolicyHint": "保守：不將交易所錢包中的基礎幣自動收編為網格庫存。全部接管：重啟後將當前基礎幣餘額依網格參數分配到賣單槽位。",
+      "spotInventoryRestoreOwned": "恢復已核實的網格庫存",
+      "spotInventoryCancelOpenings": "恢復庫存並撤銷已核實的開倉單",
+      "spotInventoryCancelOpeningsHint": "啟動時撤銷已核實歸屬的開倉買單，並核對已成交部分。請停止 Bot 後透過設定檔更改此策略。",
+      "spotInventoryRestoreOwnedHint": "只恢復有成交與費用證據的網格庫存。請在 Bot 停止後透過設定檔更改此策略。",
       "spotInventoryConservative": "保守（預設）",
       "spotInventoryAdoptAll": "接管全部基礎幣餘額"
     }

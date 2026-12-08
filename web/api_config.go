@@ -371,6 +371,15 @@ func (fcm *FileConfigManager) UpdateConfigWithBotHistorySource(newConfig *config
 		return err
 	}
 	fcm.mu.Lock()
+	if fcm.currentConfig != nil {
+		// Legacy Bot handlers may save a copy taken before an administrator
+		// edited protection groups. Only the group endpoint owns this section.
+		snapshot.OptionProtectionGroups = fcm.currentConfig.OptionProtectionGroups
+		if err := preserveArmedPutScope(fcm.currentConfig, snapshot); err != nil {
+			fcm.mu.Unlock()
+			return err
+		}
+	}
 	if err := snapshot.Validate(); err != nil {
 		fcm.mu.Unlock()
 		return err
@@ -421,6 +430,10 @@ func (fcm *FileConfigManager) updateConfigUsingWithBotHistorySource(mutator func
 		fcm.mu.Unlock()
 		return err
 	}
+	if err := preserveOptionProtectionGroups(fcm.currentConfig, snapshot); err != nil {
+		fcm.mu.Unlock()
+		return err
+	}
 	if err := snapshot.Validate(); err != nil {
 		fcm.mu.Unlock()
 		return err
@@ -456,6 +469,9 @@ func getConfigHandler(c *gin.Context) {
 		return
 	}
 
+	if !isProtectionGroupsAdmin(c) {
+		cfg.OptionProtectionGroups = nil
+	}
 	// 序列化為YAML
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
@@ -480,6 +496,9 @@ func getConfigJSONHandler(c *gin.Context) {
 		return
 	}
 
+	if !isProtectionGroupsAdmin(c) {
+		cfg.OptionProtectionGroups = nil
+	}
 	// 使用YAML序列化然后解析為map，以保留YAML標签的字段名（snake_case）
 	// 这样前端就能正确读取字段名
 	yamlData, err := yaml.Marshal(cfg)
@@ -540,7 +559,14 @@ func bindConfigFromJSONMap(c *gin.Context) (*config.Config, error) {
 		return nil, fmt.Errorf("無效的配置格式: %w", err)
 	}
 
+	// Keep the exact typed values (including numeric-looking string IDs) in
+	// the protection section; the legacy number normalizer is lossy there.
+	protection, hasProtection := configMap["option_protection_groups"]
+	delete(configMap, "option_protection_groups")
 	normalizeNumericStrings(configMap)
+	if hasProtection {
+		configMap["option_protection_groups"] = protection
+	}
 
 	yamlData, err := yaml.Marshal(configMap)
 	if err != nil {
@@ -600,6 +626,10 @@ func previewConfigHandler(c *gin.Context) {
 		return
 	}
 
+	if err := preserveOptionProtectionGroups(oldConfig, newConfig); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "use_option_protection_groups_endpoint"})
+		return
+	}
 	// 生成差异
 	diff := config.DiffConfig(oldConfig, newConfig)
 
@@ -637,6 +667,10 @@ func updateConfigHandler(c *gin.Context) {
 		return
 	}
 
+	if err := preserveOptionProtectionGroups(oldConfig, newConfig); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "use_option_protection_groups_endpoint"})
+		return
+	}
 	// 生成差异
 	diff := config.DiffConfig(oldConfig, newConfig)
 
@@ -743,6 +777,10 @@ func updateConfigYAMLHandler(c *gin.Context) {
 		return
 	}
 
+	if err := preserveOptionProtectionGroups(oldConfig, newConfig); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "use_option_protection_groups_endpoint"})
+		return
+	}
 	// 生成差异
 	diff := config.DiffConfig(oldConfig, newConfig)
 

@@ -522,6 +522,15 @@ func (r *Reconciler) ReconcileContext(parent context.Context) error {
 		return err
 	}
 	diff := math.Abs(localTotal - exchangePosition)
+	if isSpot && config.IsOwnedSpotInventoryPolicy(spotInvPolicy) {
+		// Strict-owned spot never trims or adopts an unexplained wallet difference.
+		const spotInventoryNoise = 1e-12
+		if diff > spotInventoryNoise {
+			err := fmt.Errorf("owned spot inventory differs from the venue; automatic slot repair is disabled")
+			r.pm.FailReconciliation(err)
+			return err
+		}
+	}
 	// 使用相對较小的阈值，但要考虑到浮点數精度
 	if diff > 0.00000001 {
 		logger.Warn("🚨 [對账預警] 持倉不一致! 本地: %.6f, 交易所: %.6f, 差异: %.6f",

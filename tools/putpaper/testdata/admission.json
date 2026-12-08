@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "group_id": "sim-btc-grid",
+  "seed": {
+    "group_id": "sim-btc-grid",
+    "at": "2026-01-10T12:00:00Z",
+    "minimum_coverage_ppm": 500000,
+    "max_exposure_sat": 20000000,
+    "inventory_sat_by_bot": {"grid-a": 10000000, "grid-b": 0},
+    "orders": [
+      {"order_id": "existing-a", "bot_id": "grid-a", "quantity_sat": 2000000, "filled_sat": 0, "status": "open"}
+    ],
+    "protection": {"revision": 1, "verified": true, "covered_sat": 7000000, "deadline": "2026-01-10T12:10:00Z"}
+  },
+  "events": [
+    {"event_id": "opening-a", "at": "2026-01-10T12:01:00Z", "kind": "reserve", "bot_id": "grid-a", "order_id": "new-a", "quantity_sat": 2000000},
+    {"event_id": "blocked-b", "at": "2026-01-10T12:01:00Z", "kind": "reserve", "bot_id": "grid-b", "order_id": "at-cap", "quantity_sat": 1},
+    {"event_id": "partial-a", "at": "2026-01-10T12:02:00Z", "kind": "fill", "bot_id": "grid-a", "order_id": "new-a", "quantity_sat": 800000, "fee_sat": 10000},
+    {"event_id": "cancel-a", "at": "2026-01-10T12:03:00Z", "kind": "cancel_request", "bot_id": "grid-a", "order_id": "new-a"},
+    {"event_id": "late-fill-a", "at": "2026-01-10T12:04:00Z", "kind": "fill", "bot_id": "grid-a", "order_id": "new-a", "quantity_sat": 200000, "fee_sat": 0},
+    {"event_id": "confirm-cancel-a", "at": "2026-01-10T12:05:00Z", "kind": "cancel_confirm", "bot_id": "grid-a", "order_id": "new-a", "cumulative_fill_sat": 1000000},
+    {"event_id": "expired-b", "at": "2026-01-10T12:10:00Z", "kind": "reserve", "bot_id": "grid-b", "order_id": "too-late", "quantity_sat": 1}
+  ]
+}

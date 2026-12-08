@@ -38,7 +38,10 @@ func bootstrapRuntimeExposure(ctx context.Context, executor *order.ExchangeOrder
 		return fmt.Errorf("freeze order submissions before startup exposure verification: %w", err)
 	}
 	defer releaseSnapshot()
-	if err := configureRuntimeIntentJournalWithGridRecovery(snapshotCtx, executor, gate, ex, backend, scope, true); err != nil {
+	if spm.UsesOwnedSpotInventoryRecovery() {
+		return bootstrapOwnedSpotInventory(snapshotCtx, executor, gate, ex, backend, scope, book, spm, signalInventory)
+	}
+	if err := configureRuntimeIntentJournalWithGridRecovery(snapshotCtx, executor, gate, ex, backend, scope, true, false); err != nil {
 		return err
 	}
 	positions, err := ex.GetPositions(snapshotCtx, scope.Symbol)
@@ -120,6 +123,9 @@ func bootstrapRuntimeExposure(ctx context.Context, executor *order.ExchangeOrder
 	}
 	if err := book.Seed(inventory); err != nil {
 		return err
+	}
+	if len(inventory) == 0 {
+		spm.MarkGridRuntimeVenueFlatVerified()
 	}
 	gate.Unblock(runtimeExposureBootstrapBlock)
 	return nil

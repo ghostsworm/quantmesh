@@ -30,6 +30,7 @@ type ExposurePosition struct {
 	EntryOrderID       int64
 	EntryClientOrderID string
 	EntryStrategyType  string
+	EntryExecutedQty   float64 // terminal gross quantity for strict spot restoration
 }
 
 type ExposureRequest struct {

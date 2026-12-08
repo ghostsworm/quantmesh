@@ -14,6 +14,7 @@ import { configEditorResources } from './configEditor'
 import { withStopPending } from './stopPending'
 import { withOrderReconciliation } from './orderReconciliation'
 import { withReplayWalkForward } from './replayWalkForward'
+import { withOptionProtection } from './optionProtection'
 
 function withRuntimeResources(language: string, bundle: Record<string, unknown>) {
   const withExistingResources = withExecutionExposure(language, bundle)
@@ -21,7 +22,8 @@ function withRuntimeResources(language: string, bundle: Record<string, unknown>)
   const withStrategyResources = withStrategySave(language, withCapitalResources)
   const withConfigResources = withConfigSave(language, withStrategyResources)
   const withPendingResources = withStopPending(language, withConfigResources)
-  return { ...withReplayWalkForward(language, withOrderReconciliation(language, withPendingResources)), configEditor: configEditorResources }
+  const withReplay = withReplayWalkForward(language, withOrderReconciliation(language, withPendingResources))
+  return { ...withOptionProtection(language, withReplay), configEditor: configEditorResources }
 }
 
 // 排除已静态打包的語言，避免與上方重複打入 lazy chunk（見 Vite glob 說明）

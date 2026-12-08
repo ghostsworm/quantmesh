@@ -56,7 +56,7 @@ func (oe *ExchangeOrderExecutor) exposureRequest(req *OrderRequest) (execution.E
 		return execution.ExposureRequest{}, fmt.Errorf("exposure side and inventory leg disagree")
 	}
 	group := strings.TrimSpace(req.StrategyName)
-	if group == "" {
+	if group == "" || (oe.putOpeningGroup != "" && req.StrategyType == "grid" && strings.HasPrefix(req.ExposureKey, "grid:")) {
 		group = "grid"
 	}
 	if req.BotWideClose && (opening || req.StrategyName != "manual_close" || req.OrderSource != "liquidation") {

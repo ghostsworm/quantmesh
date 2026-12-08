@@ -105,7 +105,12 @@ func (oe *ExchangeOrderExecutor) cancelShutdownIntent(ctx context.Context, inten
 	}
 	if !terminalOrderStatus(string(state.Status)) {
 		cctx, cancel := context.WithTimeout(ctx, orderLookupTimeout)
-		cancelErr := oe.exchange.CancelOrder(cctx, oe.symbol, state.OrderID)
+		var cancelErr error
+		if intent.putOpeningGroup != "" {
+			cancelErr = oe.cancelProtectedSpotOpening(cctx, intent, state, state.OrderID)
+		} else {
+			cancelErr = oe.exchange.CancelOrder(cctx, oe.symbol, state.OrderID)
+		}
 		cancel()
 		// A late cancellation error can race a valid terminal fill. Query the
 		// exact observed ID, including when the original request had no ACK.

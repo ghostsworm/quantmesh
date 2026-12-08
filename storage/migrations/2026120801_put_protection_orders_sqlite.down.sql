@@ -1,0 +1,10 @@
+DROP INDEX IF EXISTS idx_put_protection_budget_group_expiry;
+DROP INDEX IF EXISTS idx_put_protection_budget_group_time;
+DROP TABLE IF EXISTS put_protection_budget_ledger;
+DROP INDEX IF EXISTS idx_put_protection_fills_attempt;
+DROP INDEX IF EXISTS idx_put_protection_fills_group_expiry;
+DROP INDEX IF EXISTS idx_put_protection_fills_group_time;
+DROP TABLE IF EXISTS put_protection_fills;
+DROP INDEX IF EXISTS idx_put_protection_orders_group_expiry;
+DROP INDEX IF EXISTS idx_put_protection_orders_group_settled;
+DROP TABLE IF EXISTS put_protection_orders;

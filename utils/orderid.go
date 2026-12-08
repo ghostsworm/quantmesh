@@ -320,7 +320,7 @@ func compactLegacyOrderID(clientOrderID string) (string, bool) {
 //   - Gate.io: 30字符限制，返佣前缀 "t-" (2字符)
 func AddBrokerPrefix(exchange, clientOrderID string) string {
 	switch exchange {
-	case "binance":
+	case "binance", "binance spot":
 		// 币安返佣前缀: x-zdfVM8vY (10字符)
 		prefix := "x-zdfVM8vY"
 		result := prefix + clientOrderID
@@ -377,7 +377,7 @@ func compactOpaqueOrderID(id string, length int) string {
 // RemoveBrokerPrefix 移除交易所返佣前缀
 func RemoveBrokerPrefix(exchange, clientOrderID string) string {
 	switch exchange {
-	case "binance":
+	case "binance", "binance spot":
 		prefix := "x-zdfVM8vY"
 		if strings.HasPrefix(clientOrderID, prefix) {
 			return clientOrderID[len(prefix):]

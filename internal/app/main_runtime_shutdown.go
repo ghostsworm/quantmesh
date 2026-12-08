@@ -103,6 +103,11 @@ func prepareRuntimeShutdown(ctx context.Context, rt *SymbolRuntime, cancelOrders
 	if rt.ExchangeExecutor == nil || rt.SuperPositionManager == nil {
 		return fmt.Errorf("runtime has no verified submission barrier")
 	}
+	if rt.putAuthorityStop != nil {
+		if err := rt.putAuthorityStop(ctx); err != nil {
+			return err
+		}
+	}
 	if rt.DynamicAdjuster != nil {
 		if err := rt.DynamicAdjuster.StopContext(ctx); err != nil {
 			return fmt.Errorf("volatility controller not stopped: %w", err)
@@ -116,6 +121,11 @@ func prepareRuntimeShutdown(ctx context.Context, rt *SymbolRuntime, cancelOrders
 	}
 	if err := rt.SuperPositionManager.StopProtectiveLiquidation(ctx); err != nil {
 		return fmt.Errorf("protective liquidation has not settled: %w", err)
+	}
+	if rt.putAuthorityStop != nil && !cancelOrders {
+		if err := rt.ExchangeExecutor.CancelOwnedOpeningOrders(ctx); err != nil {
+			return fmt.Errorf("Put-protected openings not verified terminal at shutdown: %w", err)
+		}
 	}
 	if cancelOrders {
 		if err := rt.ExchangeExecutor.CancelOwnedShutdownOrders(ctx); err != nil {

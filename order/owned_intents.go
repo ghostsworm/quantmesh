@@ -20,6 +20,7 @@ import (
 type ownedIntent struct {
 	request           OrderRequest
 	opening           bool
+	putOpeningGroup   string
 	order             *Order
 	unknown           bool
 	ledgerPending     bool
@@ -392,6 +393,11 @@ func (oe *ExchangeOrderExecutor) settleIntent(ctx context.Context, clientOrderID
 func (oe *ExchangeOrderExecutor) beginIntent(req *OrderRequest) error {
 	oe.intentMu.Lock()
 	defer oe.intentMu.Unlock()
+	if oe.putOpeningGroup != "" && oe.isOpeningOrder(req) {
+		if _, ok := oe.intentJournal.(execution.PutOpeningReservationJournal); !ok || !oe.journalLoaded {
+			return execution.ErrPutOpeningUnverified
+		}
+	}
 	if oe.journalRequired && (oe.intentJournal == nil || !oe.journalLoaded) {
 		return fmt.Errorf("intent journal is not ready")
 	}
@@ -420,11 +426,18 @@ func (oe *ExchangeOrderExecutor) beginIntent(req *OrderRequest) error {
 		}
 	}
 	intent := &ownedIntent{request: *req, opening: oe.isOpeningOrder(req)}
+	if intent.opening {
+		intent.putOpeningGroup = oe.putOpeningGroup
+	}
 	oe.intents[req.ClientOrderID] = intent
 	if err := oe.saveJournalIntentLocked(intent); err != nil {
-		oe.blockJournalFailureLocked()
-		// No venue call has happened. Keep identity, but release the unused
-		// admission reservation; recovery still checks the uncertain DB write.
+		if intent.putOpeningGroup != "" && errors.Is(err, execution.ErrPutOpeningUnverified) {
+			delete(oe.intents, req.ClientOrderID)
+		} else {
+			oe.blockJournalFailureLocked()
+		}
+		// No venue call has happened. Release the unused admission reservation.
+		// Keep the intent only when the database write outcome is uncertain.
 		if oe.exposureBook != nil {
 			if releaseErr := oe.exposureBook.Reject(req.ClientOrderID); releaseErr != nil {
 				return errors.Join(err, releaseErr)

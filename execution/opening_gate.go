@@ -57,6 +57,9 @@ type OpeningLease struct {
 const RecoveryEpisodeGateSourcePrefix = "recovery_episode:"
 const PairedExecutionLedgerGateSource = "execution_ledger_unverified"
 
+// OptionProtectionOpeningSourcePrefix is reserved for the deny-only Put grid gate.
+const OptionProtectionOpeningSourcePrefix = "option_protection:"
+
 func RecoveryEpisodeGateSource(episodeID string, generation uint64) string {
 	if episodeID == "" || generation == 0 {
 		return ""
@@ -70,6 +73,15 @@ func (g *OpeningGate) SetAdmissionCheck(check func() bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.admissionCheck = check
+}
+
+// ConstrainAdmission adds a fail-closed predicate without replacing a check
+// installed by the runtime owner. Install it before any order producer starts.
+func (g *OpeningGate) ConstrainAdmission(check func() bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	previous := g.admissionCheck
+	g.admissionCheck = func() bool { return (previous == nil || previous()) && check() }
 }
 
 type openingAdmissionContextKey struct{}

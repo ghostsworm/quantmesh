@@ -1,0 +1,61 @@
+# 保护性 Put 影子报告
+
+评估时间 {{formatTime .EvaluatedAt}}，Bot `{{.Scope.BotID}}`。{{if .PublicMarket}}行情来自 Deribit 公开接口，账户证据为只读采集或本地导入。{{else}}结果基于所提供的离线快照。{{end}}
+
+{{with .GroupPolicy}}保护组 `{{.ID}}`，规则摘要 `{{.Fingerprint}}`。最低／目标覆盖比值 {{.MinimumCoverage}}／{{.TargetCoverage}}，仓位上限 {{.MaxExposureBTC}} BTC，单笔支出上限 {{.MaxOrderCostUSDC}} USDC。
+
+{{end}}| 指标 | 结果 |
+| --- | --- |
+| 现货库存（BTC） | {{showAmount .Inventory}} |
+| 尚可能成交的买入（BTC） | {{showAmount .Pending}} |
+| 预计敞口（BTC） | {{showAmount .Projected}} |
+| 合格 Put 覆盖（BTC） | {{showAmount .Protected}} |
+| 数量覆盖率（比值） | {{if and .Projected .Protected (eq (showAmount .Projected) "0")}}不适用（预计敞口为零）{{else}}{{showAmount .Coverage}}{{end}} |
+| 拟允许新增（BTC） | {{showAmount .Opening.AvailableBTC}} |
+| 目标覆盖（BTC） | {{showAmount .Purchase.TargetBTC}} |
+| 补保缺口（BTC） | {{showAmount .Purchase.ShortfallBTC}} |
+
+开仓预览 **{{template "decision" .Opening.Status}}**（`{{.Opening.ReasonCode}}`）。
+
+买保预览 **{{template "decision" .Purchase.Status}}**（`{{.Purchase.ReasonCode}}`）。
+{{with .Purchase.Candidate}}
+候选 `{{.Instrument}}`，执行价 {{.StrikeUSD}} USD，到期 {{formatTime .ExpiresAt}}，盘口时间 {{formatTime .QuoteAt}}。拟买 {{.Contracts}} 张，覆盖 {{.CoverageBTC}} BTC，限价 {{.LimitUSDCPerBTC}} USDC/BTC。
+
+预计保费 {{.EstimatedPremium}} USDC，预估费用上限 {{.FeeUpperBound}} USDC，按限价计算的最高支出 {{.MaximumSpend}} USDC。
+{{end}}{{with .Purchase.Excluded}}
+## 排除的候选
+
+| 合约 | 原因 |
+| --- | --- |
+{{range .}}| `{{if .Instrument}}{{.Instrument}}{{else}}未知{{end}}` | `{{.ReasonCode}}` |
+{{end}}{{end}}
+{{with .PublicMarket}}## Deribit 公开盘口
+
+{{with .Environment}}环境 `{{.}}`，{{end}}状态 `{{.Status}}`。符合条件 {{.EligibleInstruments}} 张，取得盘口 {{.QuotedBooks}} 张，失败 {{.FailedBooks}} 张。{{if .Truncated}}查询达到上限，候选结论只适用于已查询的盘口。{{end}}
+{{with .Books}}
+| 合约 | 盘口时间 | 市场状态 | 盘口时效 | 最优买价（USDC/BTC） | 最优卖价（USDC/BTC） |
+| --- | --- | --- | --- | --- | --- |
+{{range .}}| `{{.Instrument}}` | {{formatTime .At}} | `{{.State}}` | {{if .Fresh}}有效{{else}}不可用{{end}} | {{showAmount .BidUSDCPerBTC}} | {{showAmount .AskUSDCPerBTC}} |
+{{end}}{{end}}
+{{end}}{{with .DeribitAccount}}## Deribit 账户观察
+
+状态 `{{.Status}}`，采集起点 {{formatTime .At}}。{{with .Positions}}已核对的支持持仓数 {{.}}。{{end}}
+
+{{end}}{{with .GridAccount}}## QuantMesh 网格账本观察
+
+状态 `{{.Status}}`。{{with .Book}}采集于 {{formatTime .ObservedAt}}。账本毛库存 {{.GrossBTC}} BTC，买单剩余 {{.PendingBTC}} BTC（{{.PendingCount}} 笔，{{.UnknownCount}} 笔状态未知）。毛库存不作为扣费后净库存使用。{{end}}
+
+{{end}}## 快照证据
+
+| 数据 | 来源 | 时间 | 状态 |
+| --- | --- | --- | --- |
+{{range $key, $e := .Evidence}}| {{$key}} | {{$e.Source}} | {{with $e.At}}{{formatTime .}}{{else}}—{{end}} | `{{$e.Status}}`{{with $e.ReasonCode}}（`{{.}}`）{{end}} |
+{{end -}}
+{{define "decision" -}}
+  {{- if eq . "available" -}}有剩余额度
+  {{- else if eq . "blocked" -}}受限
+  {{- else if eq . "candidate" -}}有候选合约
+  {{- else if eq . "not_needed" -}}已达到覆盖目标
+  {{- else -}}无法判断
+  {{- end -}}
+{{- end -}}

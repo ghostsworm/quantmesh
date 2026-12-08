@@ -11,6 +11,7 @@ import (
 )
 
 var ErrIntentJournalConflict = errors.New("intent journal revision conflict")
+var ErrPutOpeningUnverified = errors.New("Put opening capacity unavailable or unverified")
 
 // IntentScope uses a non-secret full account identity, never an API-key prefix.
 type IntentScope struct {
@@ -52,6 +53,13 @@ type IntentJournal interface {
 // intent journal binding. Implementations must not include credentials.
 // Journals that do not implement it are accepted only when their dynamic value
 // has a stable pointer identity for the lifetime of the executor binding.
+// PutOpeningReservationJournal marks a journal that atomically handles the
+// PutOpeningGroup annotation in ordinary intent CAS writes.
+type PutOpeningReservationJournal interface {
+	IntentJournal
+	VerifyPutOpeningReservation(context.Context, string, string, string) error
+}
+
 type IntentJournalIdentityProvider interface {
 	IntentJournalIdentity() (string, error)
 }

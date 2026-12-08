@@ -694,6 +694,10 @@ func deleteBot(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "error.config_load_failed")
 		return
 	}
+	if cfg.BotHasOptionProtectionGroup(botID) {
+		c.JSON(http.StatusConflict, gin.H{"error": "bot_in_option_protection_group"})
+		return
+	}
 	if groupName := FindGroupNameByBotID(cfg, botID); groupName != "" {
 		logger.Warn("⚠️ [Bot刪除] 拒絕：%s 屬於對沖組「%s」，禁止單獨刪除", botID, groupName)
 		c.JSON(http.StatusForbidden, gin.H{
@@ -738,6 +742,10 @@ func deleteBot(c *gin.Context) {
 			return err
 		}
 		if err := fileConfigManager.UpdateConfigUsing(func(current *config.Config) error {
+			if current.BotHasOptionProtectionGroup(botID) {
+				failureKind = "option_protection_group"
+				return errBotProtectionGroupMembership
+			}
 			if groupName := FindGroupNameByBotID(current, botID); groupName != "" {
 				failureKind = "group_changed"
 				return fmt.Errorf("Bot %s was added to group %s while deletion was pending", botID, groupName)
@@ -778,6 +786,8 @@ func deleteBot(c *gin.Context) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "bot_capital_reservation_verification_unavailable"})
 		case "reservation_retained":
 			c.JSON(http.StatusConflict, gin.H{"error": "bot_capital_reservation_not_released"})
+		case "option_protection_group":
+			c.JSON(http.StatusConflict, gin.H{"error": "bot_in_option_protection_group"})
 		case "group_changed":
 			c.JSON(http.StatusConflict, gin.H{"error": "bot_in_hedge_group"})
 		case "bot_disappeared":
@@ -1308,6 +1318,12 @@ func deleteBotGroup(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Bot group not found"})
 		return
 	}
+	for _, botID := range botIDsToRemove {
+		if cfg.BotHasOptionProtectionGroup(botID) {
+			c.JSON(http.StatusConflict, gin.H{"error": "bot_in_option_protection_group"})
+			return
+		}
+	}
 	provider := botManagerProvider()
 	if provider == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "bot_manager_unavailable"})
@@ -1351,6 +1367,10 @@ func deleteBotGroup(c *gin.Context) {
 			}
 			removeSet := make(map[string]bool, len(botIDsToRemove))
 			for _, id := range botIDsToRemove {
+				if current.BotHasOptionProtectionGroup(id) {
+					failureKind = "option_protection_group"
+					return errBotProtectionGroupMembership
+				}
 				removeSet[id] = true
 			}
 			var currentBots []config.BotConfig
@@ -1385,6 +1405,8 @@ func deleteBotGroup(c *gin.Context) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "bot_capital_reservation_verification_unavailable"})
 		case "reservation_retained":
 			c.JSON(http.StatusConflict, gin.H{"error": "bot_capital_reservation_not_released"})
+		case "option_protection_group":
+			c.JSON(http.StatusConflict, gin.H{"error": "bot_in_option_protection_group"})
 		case "group_changed":
 			c.JSON(http.StatusConflict, gin.H{"error": "bot_group_changed"})
 		case "group_disappeared":

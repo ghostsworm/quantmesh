@@ -1,0 +1,22 @@
+option_protection_groups:
+  - schema_version: 1
+    id: btc-testnet-public-demo
+    mode: shadow
+    bot_ids: [demo-testnet-grid]
+    option_account: {venue: deribit, environment: testnet, subaccount_id: 123456, contract_family: btc_linear_usdc}
+    risk:
+      min_coverage_ppm: 500000
+      target_coverage_ppm: 500000
+      max_exposure_sat: 20000000
+      max_overbuy_sat: 1000000
+      min_strike_usd_cents: 2000000
+      max_strike_usd_cents: 25000000
+      max_limit_usdc_micros_per_btc: 130000000000
+      max_spread_ppm: 50000
+      max_evidence_age_seconds: 300
+      max_quote_age_seconds: 60
+      protection_cutoff_seconds: 86400
+      renew_ahead_seconds: 172800
+      min_remaining_seconds: 259200
+      max_remaining_seconds: 2592000
+    budget: {max_order_usdc_micros: 25000000, max_cycle_usdc_micros: 75000000, max_rolling_usdc_micros: 150000000, rolling_window_seconds: 2592000}

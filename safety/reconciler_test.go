@@ -866,6 +866,30 @@ func TestReconciler_SpotConservative_SkipsForceSyncWhenLocalLessThanExchange(t *
 	}
 }
 
+func TestOwnedSpotReconcilerRejectsUnexplainedWalletDifference(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		balance float64
+		wantErr bool
+	}{
+		{"matching", 0.01, false}, {"external balance", 0.01000001, true}, {"shortage", 0.00999999, true}, {"external liquidation", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Trading.MarketType = "spot"
+			cfg.Trading.SpotInventoryPolicy = config.SpotInventoryPolicyRestoreOwned
+			ex := &MockReconcileExchange{Positions: []mockExchangePositionRow{{Symbol: "BTCUSDT", Size: tc.balance}}}
+			pm := &MockPositionManager{Symbol: "BTCUSDT", PriceInterval: 100, Slots: map[float64]interface{}{
+				50000: TestSlot{PositionStatus: "FILLED", PositionQty: 0.01, OrderSide: "SELL", OrderStatus: "NOT_PLACED"},
+			}}
+			err := NewReconciler(cfg, ex, pm, lock.NewNopLock()).Reconcile()
+			if (err != nil) != tc.wantErr || pm.ForceSyncCount != 0 || (tc.wantErr && pm.FailReconcileErr == nil) {
+				t.Fatalf("reconcile err=%v force=%d state=%v", err, pm.ForceSyncCount, pm.FailReconcileErr)
+			}
+		})
+	}
+}
+
 // TestReconciler_SpotAdoptAll_ForceSyncWhenLocalLessThanExchange 現貨 adopt_all：本地小於交易所時以交易所為準補齊
 func TestReconciler_SpotAdoptAll_ForceSyncWhenLocalLessThanExchange(t *testing.T) {
 	cfg := &config.Config{}

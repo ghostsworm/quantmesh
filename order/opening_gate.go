@@ -39,6 +39,24 @@ func (oe *ExchangeOrderExecutor) verifyPhysicalSubmission(ctx context.Context) e
 	return nil
 }
 
+// SetPutOpeningGroup tags grid opening intents for an atomic reservation.
+// It must be called before restoring the journal and never grants admission.
+func (oe *ExchangeOrderExecutor) SetPutOpeningGroup(group string) { oe.putOpeningGroup = group }
+
+func (oe *ExchangeOrderExecutor) verifyPutOpeningReservation(ctx context.Context, req *OrderRequest) error {
+	if oe.putOpeningGroup == "" || !oe.isOpeningOrder(req) {
+		return nil
+	}
+	oe.intentMu.Lock()
+	journal, ok := oe.intentJournal.(execution.PutOpeningReservationJournal)
+	key, loaded := oe.intentScopeKey, oe.journalLoaded
+	oe.intentMu.Unlock()
+	if !ok || !loaded {
+		return execution.ErrPutOpeningUnverified
+	}
+	return journal.VerifyPutOpeningReservation(ctx, key, req.ClientOrderID, oe.putOpeningGroup)
+}
+
 // SetOpeningGate wires the bot's shared gate before any strategy starts.
 // PositionSide on a request takes precedence over the configured grid direction.
 func (oe *ExchangeOrderExecutor) SetOpeningGate(gate *execution.OpeningGate, direction string) {

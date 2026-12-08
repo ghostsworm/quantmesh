@@ -171,6 +171,12 @@ type SpotInventoryReader interface {
 	SpotInventoryQty(ctx context.Context) (float64, error)
 }
 
+// SpotInventoryBalanceReader returns authoritative, unrounded base-asset amounts
+// from one wallet snapshot. Missing or malformed balance fields are errors.
+type SpotInventoryBalanceReader interface {
+	SpotInventoryBalance(ctx context.Context) (free, locked string, err error)
+}
+
 // AccountOpenOrdersReader returns a complete, authoritative snapshot of open
 // orders for every symbol in this exchange account and market. Implementations
 // must not silently fall back to the adapter's configured symbol.

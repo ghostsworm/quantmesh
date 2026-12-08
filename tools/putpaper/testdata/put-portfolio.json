@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "group_id": "sim-btc-grid",
+  "seed": {
+    "group_id": "sim-btc-grid", "at": "2026-01-10T12:00:00Z",
+    "inventory_sat_by_bot": {"grid-a": 8000000, "grid-b": 0},
+    "put_wallet_usdc_micros": 150000000
+  },
+  "events": [
+    {"event_id": "buy-put", "at": "2026-01-10T12:00:00Z", "kind": "put", "put": {
+      "action": "plan", "order_id": "put-a", "planned_exposure_sat": 10000000,
+      "quotes": [{"instrument": "DEMO-90000-P", "at": "2026-01-10T12:00:00Z", "expiry": "2026-01-24T08:00:00Z", "strike_usd_cents": 9000000,
+        "step_sat": 100000, "min_sat": 100000, "bid_micros_per_btc": 392000000, "fee_cap_micros_per_btc": 10000000,
+        "asks": [{"price_micros_per_btc": 400000000, "quantity_sat": 6000000}]}]
+    }},
+    {"event_id": "matched-put", "at": "2026-01-10T12:00:01Z", "kind": "put", "put": {
+      "action": "match", "order_id": "put-a",
+      "quotes": [{"instrument": "DEMO-90000-P", "at": "2026-01-10T12:00:01Z", "expiry": "2026-01-24T08:00:00Z", "strike_usd_cents": 9000000,
+        "fee_cap_micros_per_btc": 10000000, "asks": [{"price_micros_per_btc": 400000000, "quantity_sat": 6000000}]}]
+    }},
+    {"event_id": "spot-reserve", "at": "2026-01-10T12:00:02Z", "kind": "reserve", "bot_id": "grid-b", "order_id": "bid-b", "quantity_sat": 2000000},
+    {"event_id": "failed-renewal-cutoff", "at": "2026-01-23T08:00:00Z", "kind": "tick"},
+    {"event_id": "cancel-confirmed", "at": "2026-01-23T08:00:01Z", "kind": "cancel_confirm", "bot_id": "grid-b", "order_id": "bid-b", "cumulative_fill_sat": 0},
+    {"event_id": "put-expiry", "at": "2026-01-24T08:00:00Z", "kind": "put", "put": {"action": "settle", "instrument": "DEMO-90000-P", "settlement_usd_cents": 8000000}}
+  ]
+}

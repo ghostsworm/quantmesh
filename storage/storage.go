@@ -296,6 +296,27 @@ func NewStorageService(cfg *config.Config, ctx context.Context) (*StorageService
 			return nil, fmt.Errorf("初始化執行意圖日誌失敗: %w", err)
 		}
 	}
+	if protectionStore, ok := ss.storage.(interface{ MigratePutGridOpening(context.Context) error }); ok {
+		if err := protectionStore.MigratePutGridOpening(ctx); err != nil {
+			ss.storage.Close()
+			cancel()
+			return nil, fmt.Errorf("initialize Put opening reservation storage: %w", err)
+		}
+	}
+	if observations, ok := ss.storage.(interface{ MigratePutGridObservations(context.Context) error }); ok {
+		if err := observations.MigratePutGridObservations(ctx); err != nil {
+			ss.storage.Close()
+			cancel()
+			return nil, fmt.Errorf("initialize Put grid observation storage: %w", err)
+		}
+	}
+	if putOrders, ok := ss.storage.(interface{ MigratePutProtectionOrders(context.Context) error }); ok {
+		if err := putOrders.MigratePutProtectionOrders(ctx); err != nil {
+			ss.storage.Close()
+			cancel()
+			return nil, fmt.Errorf("initialize Put protection order storage: %w", err)
+		}
+	}
 	if reconciliationStore, ok := ss.storage.(interface {
 		MigrateOrderReconciliations(context.Context) error
 	}); ok {

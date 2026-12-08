@@ -1,0 +1,17 @@
+{
+  "reference_usd_cents": 10000000,
+  "initial_inventory_sat": 10000000,
+  "grid_cash_usdc_micros": 6000000000,
+  "option_cash_usdc_micros": 1000000000,
+  "spot_fee_bps": 10,
+  "spot_slippage_bps": 5,
+  "rungs": [
+    {"buy_usd_cents": 9500000, "sell_usd_cents": 9800000, "quantity_sat": 2000000},
+    {"buy_usd_cents": 9000000, "sell_usd_cents": 9400000, "quantity_sat": 2000000},
+    {"buy_usd_cents": 8500000, "sell_usd_cents": 8900000, "quantity_sat": 2000000}
+  ],
+  "put_sat": 6000000,
+  "min_coverage_ppm": 500000,
+  "put_strike_usd_cents": 9000000,
+  "put_fee_usdc_micros": 1000000
+}

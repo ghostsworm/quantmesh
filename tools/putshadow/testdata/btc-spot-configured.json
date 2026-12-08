@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "evaluated_at": "2026-01-10T12:00:00Z",
+  "scope": {
+    "bot_id": "demo-grid",
+    "grid_account_id": "demo-spot",
+    "option_account_id": "deribit:mainnet:123456",
+    "underlying": "BTC",
+    "market": "spot",
+    "direction": "long"
+  },
+  "policy": {"planned_exposure_btc": "0.17"},
+  "grid": {
+    "evidence": {"source": "fixture", "at": "2026-01-10T11:58:00Z", "complete": true},
+    "bot_id": "demo-grid", "account_id": "demo-spot", "underlying": "BTC", "market": "spot", "direction": "long",
+    "inventory_btc": "0.10", "open_buys": [{"id": "demo-buy", "state": "open", "remaining_btc": "0.02"}]
+  },
+  "puts": {
+    "evidence": {"source": "fixture", "at": "2026-01-10T11:58:00Z", "complete": true},
+    "account_id": "deribit:mainnet:123456",
+    "positions": [{
+      "spec": {"instrument": "DEMO-BTC-24JAN26-90000-P", "venue": "deribit", "family": "btc_linear_usdc", "underlying": "BTC",
+        "right": "put", "quote_currency": "USDC", "settlement_currency": "USDC", "strike_usd": "90000", "expires_at": "2026-01-24T08:00:00Z", "btc_per_contract": "0.01"},
+      "net_contracts": "7", "reserved_sell_contracts": "0"
+    }]
+  },
+  "market": {
+    "evidence": {"source": "fixture", "at": "2026-01-10T11:59:50Z", "complete": true},
+    "candidates": [{
+      "spec": {"instrument": "DEMO-BTC-31JAN26-90000-P", "venue": "deribit", "family": "btc_linear_usdc", "underlying": "BTC",
+        "right": "put", "quote_currency": "USDC", "settlement_currency": "USDC", "strike_usd": "90000", "expires_at": "2026-01-31T08:00:00Z", "btc_per_contract": "0.01"},
+      "at": "2026-01-10T11:59:45Z", "active": true, "contract_step": "1", "min_contracts": "1", "fee_upper_usdc_per_btc": "10", "bid_usdc_per_btc": "960",
+      "asks": [{"price_usdc_per_btc": "1000", "contracts": "1"}, {"price_usdc_per_btc": "1200", "contracts": "1"}]
+    }]
+  },
+  "budget": {
+    "evidence": {"source": "fixture", "at": "2026-01-10T11:58:00Z", "complete": true},
+    "account_id": "deribit:mainnet:123456", "currency": "USDC", "available_cash": "40", "remaining_premium": "25"
+  }
+}

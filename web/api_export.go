@@ -79,6 +79,9 @@ func exportConfigHandler(c *gin.Context) {
 	}
 
 	sanitized := config.SanitizeForExport(cfg)
+	if !isProtectionGroupsAdmin(c) {
+		sanitized.OptionProtectionGroups = nil
+	}
 	data, err := yaml.Marshal(sanitized)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "序列化配置失败"})
